@@ -60,7 +60,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [pages, playback, ab, ba]
+        part: [pages, playback, 'on', 'off']
+        copy: [1, 2]
     steps:
       - uses: actions/checkout@v4
 
@@ -89,7 +90,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke-${{ matrix.part }}
+          name: smoke-${{ matrix.part }}-${{ matrix.copy }}
           path: youtube-phone/smoke
           if-no-files-found: ignore
 

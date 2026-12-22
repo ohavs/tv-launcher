@@ -114,18 +114,6 @@ def no_ads(name, state):
     check(f"{name}: no ads in the data", not left and not (state or {}).get("adShowing"), left)
 
 
-def ask_player(video, flag):
-    return evaluate("watch", f"""(async () => {{
-      const body = JSON.parse(JSON.stringify({{ context: window.ytcfg.get('INNERTUBE_CONTEXT'), videoId: '{video}',
-        playbackContext: {{ contentPlaybackContext: {{ signatureTimestamp: window.ytcfg.get('STS'){', isInlinePlaybackNoAd: true' if flag else ''} }} }} }}));
-      const text = JSON.stringify(body);
-      const sent = {'text' if flag else "text.replace('\"isInlinePlaybackNoAd\":true', '\"x\":1').replace(',\"x\":1', '')"};
-      const r = await fetch('/youtubei/v1/player?prettyPrint=false', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: sent }});
-      const j = await r.json();
-      return [r.status, sent.includes('NoAd'), j.playabilityStatus?.status, j.playabilityStatus?.reason, !!j.streamingData];
-    }})()""")
-
-
 def trace_pauses():
     """Records who pauses the video, when it is not us."""
     evaluate("watch", """(() => { window.__pauses = []; const original = HTMLMediaElement.prototype.pause;
@@ -166,28 +154,22 @@ def pages():
     check("the results stay underneath", "/results" in (evaluate("browse", "location.href") or ""))
 
 
-def compare(order):
-    """Temporary: is the next video refused because of our request flag, or refused to this address anyway?"""
+def compare(off):
+    """Temporary: are videos after the first one refused because of our script, or refused to this address anyway?"""
+    if off:
+        shell("setprop", "log.tag.TubeOff", "DEBUG")
+    look = """(() => { const p = document.querySelector('#movie_player'); const r = p?.getPlayerResponse?.(); const v = document.querySelector('#movie_player video');
+      return [location.href.slice(-11), p?.getVideoData?.().video_id, r?.playabilityStatus?.status, r?.playabilityStatus?.reason, 'ads ' + (r?.adPlacements?.length || 0), 'showing ' + !!document.querySelector('.ad-showing'),
+        v && [Math.round(v.currentTime * 10) / 10, v.paused, v.muted]]; })()"""
     open_link(VIDEO)
     until("watch", lambda s: s["video"] and s["video"]["t"] > 2, 60)
-    time.sleep(10)
-    known = ["dQw4w9WgXcQ", "E8gmARGvPlI", "9bZkp7q19f0"]
-    for flag in order:
-        for v in known:
-            print("RAW flag" if flag else "RAW none", v, ask_player(v, flag))
-    evaluate("watch", """(() => { sessionStorage.setItem = () => {}; Storage.prototype.getItem = () => null; window.__strip = false; const s = JSON.stringify;
-      JSON.stringify = function () { const r = s.apply(this, arguments); return window.__strip && typeof r === 'string' ? r.replace(/,?"isInlinePlaybackNoAd":true/, '') : r; };
-      window.__sent = []; const f = window.fetch; window.fetch = async function (a, b) { const u = String(a?.url || a);
-        const r = await f.apply(this, arguments); if (/youtubei.v1.(player|get_watch|next)/.test(u)) { let body = b?.body; try { if (!body && a?.clone) body = '(request)'; } catch (e) {}
-          window.__sent.push(u.slice(0, 70) + ' ' + r.status + ' ' + (typeof body === 'string' ? 'flag=' + body.includes('NoAd') : typeof body)); } return r; }; return 1; })()""")
-    for flag in order:
-        evaluate("watch", f"(window.__strip = {'false' if flag else 'true'}, window.__sent.length = 0, document.querySelector('#movie_player').nextVideo(), 1)")
-        time.sleep(3)
-        print("NEXT flag" if flag else "NEXT none", evaluate("watch", """(() => { const p = document.querySelector('#movie_player'); const s = p.getPlayerResponse?.()?.playabilityStatus;
-          return [location.href.slice(-30), p.getVideoData()?.video_id, s?.status, s?.reason, window.__sent]; })()"""))
-        time.sleep(4)
-        print("  after the fresh load:", json.dumps(until("watch", lambda s: s["video"] and s["video"]["t"] > 1, 30)["video"]), (evaluate("watch", "[location.href.slice(-30), window.ytInitialPlayerResponse?.playabilityStatus?.status]")))
-        evaluate("watch", """(() => { window.__sent ||= []; return 1; })()""")
+    time.sleep(12)
+    print("SCRIPT", "off" if off else "on", "first", evaluate("watch", look))
+    for i in range(3):
+        evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
+        for t in (3, 8, 8):
+            time.sleep(t)
+            print("SCRIPT", "off" if off else "on", "next", i + 1, evaluate("watch", look))
 
 
 def playback():
@@ -228,7 +210,7 @@ def playback():
 
     size = [int(n) for n in re.search(r"(\d+)x(\d+)", shell("wm", "size")).groups()]
     middle = str(size[0] // 2)
-    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "500")
+    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "2000")
     state = until("watch", lambda s: s["bare"], 5)
     check("dragged down to the mini player", state["bare"], state)
     advances("mini player")
@@ -309,7 +291,7 @@ def playback():
 
 shell("setprop", "log.tag.Tube", "DEBUG")
 print(adb("install", "-r", APK))
-{"pages": pages, "playback": playback, "ab": lambda: compare([True, False]), "ba": lambda: compare([False, True])}[PART]()
+{"pages": pages, "playback": playback, "on": lambda: compare(False), "off": lambda: compare(True)}[PART]()
 log = adb("logcat", "-d")
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(log)
