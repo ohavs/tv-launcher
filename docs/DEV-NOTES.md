@@ -85,6 +85,10 @@
 - The mobile site has no notifications page: bell = `notification/get_unseen_count` + `get_notification_menu`, hidden if refused.
 - "Watch in YouTube app" pop-up over Shorts = `showDialogCommand … bkaEnforcementMessageViewModel` in the answer → stripped like an ad.
 - Signed-in pages can't be seen from the cloud: fake `ytcfg` `LOGGED_IN`/`ID_TOKEN` and put real cards from search/channels into Home's data.
+- Comments / description = `panel-container` children, unknown to the browser's history → page reports `panel{open}`, back sends `closePanel`.
+  The site's three-dot menus do push `#bottom-sheet`, so back closes them by itself.
+- The site can mute a video again just after it starts (seen on "next") → `soundOn` repeats until it has run a second with sound.
+- Shorts don't play for CI addresses: `smoke.py` puts a drawn stand-in video in the page to check its floating window.
 - Dislikes: `returnyoutubedislikeapi.com/votes?videoId=` (gets the video id in the clear; SponsorBlock only a hash prefix).
 - Settings the page follows (`Prefs.forPage`) are written into the script (`'__SETTINGS__'`) and sent live when coming back from the settings.
 - Own UI (`Ui.kt`): `Row`, `pill`, `Sheet` (bottom panel), `Snack`, `PullLayout`; colours in `values/themes.xml` + `values-night`.

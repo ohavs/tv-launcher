@@ -713,7 +713,7 @@
   const observeLook = () => new MutationObserver(() => {
     if (dressing) return;
     dressing = true;
-    requestAnimationFrame(() => { dressing = false; try { dress(); } catch (e) { window.__tubeError = e; } });
+    requestAnimationFrame(() => { dressing = false; try { dress(); } catch (e) { console.warn('tube', e); } });
   }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
   if (document.documentElement) observeLook(); else document.addEventListener('readystatechange', observeLook, { once: true });
 

@@ -728,7 +728,10 @@ print(adb("install", "-r", APK))
 log = adb("logcat", "-d")
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(log)
-crash = [l for l in log.splitlines() if "AndroidRuntime" in l and " E " in l]
+errors = [l for l in log.splitlines() if "AndroidRuntime" in l and " E " in l]
+# Android's own uiautomator, which reads the screen for see(), sometimes falls over as it quits: not ours.
+ours = {l.split()[2] for l in errors if f"Process: {APP}" in l}
+crash = [l for l in errors if l.split()[2] in ours]
 if crash:
     problems.append("app crashed:\n" + "\n".join(crash[:40]))
 print("\n".join(l for l in log.splitlines() if " Tube " in l or "Tube  " in l)[-3000:])
