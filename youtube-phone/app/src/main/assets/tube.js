@@ -608,8 +608,10 @@
     const timer = setInterval(() => {
       const player = api();
       const status = player?.getVideoData?.().video_id === id && player.getPlayerResponse?.()?.playabilityStatus?.status;
-      if (id !== videoId || status === 'OK' || ++checks > 40) { clearInterval(timer); return; }
-      if (status !== 'UNPLAYABLE' && status !== 'ERROR') return;
+      if (id !== videoId || ++checks > 40) { clearInterval(timer); return; }
+      // Allowed, and still "An error occurred" in place of the picture.
+      const broken = status === 'OK' && player.querySelector('.ytp-error')?.offsetWidth > 0;
+      if (status !== 'UNPLAYABLE' && status !== 'ERROR' && !broken) return;
       clearInterval(timer);
       if (sessionStorage.getItem('tube-rescued') === id) return;
       sessionStorage.setItem('tube-rescued', id);

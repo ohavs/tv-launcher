@@ -181,6 +181,13 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   await page.evaluate(() => history.pushState({}, '', '/watch?v=eeeeeeeeeee'));
   await refused(); await page.waitForTimeout(1500);
   assert.equal(loads, 1);
+  // So is one that is allowed but shows the player's error screen.
+  await page.evaluate(() => {
+    const p = document.querySelector('#movie_player'), e = document.createElement('div'); e.className = 'ytp-error'; e.textContent = 'An error occurred'; p.append(e);
+    Object.assign(p, { getVideoData: () => ({ video_id: 'ggggggggggg' }), getPlayerResponse: () => ({ playabilityStatus: { status: 'OK' } }) });
+    history.pushState({}, '', '/watch?v=ggggggggggg');
+  });
+  await page.waitForEvent('load', { timeout: 5000 });
 
   // Links go to the layer they belong to.
   await page.click('#c');

@@ -587,7 +587,7 @@ def next_video(playing):
     if not playing(state):
         # Data-centre addresses often get one video and then "confirm you're not a bot", also without our script.
         refused = evaluate("watch", """(() => { const s = document.querySelector('#movie_player')?.getPlayerResponse?.()?.playabilityStatus?.status || window.ytInitialPlayerResponse?.playabilityStatus?.status;
-          return [s, /not a bot|Video unavailable/.test(document.body.innerText)]; })()""")
+          return [s, /not a bot|Video unavailable|An error occurred/.test(document.body.innerText)]; })()""")
         print("  answer:", refused, "pauses:", evaluate("watch", "window.__pauses"))
         if refused and (refused[0] in ("LOGIN_REQUIRED", "UNPLAYABLE") or refused[1]):
             print("UNVERIFIED: YouTube refused a second video here, moving on to the next one was not checked")
@@ -723,6 +723,7 @@ else:
     print("no validated network, trying anyway")
 time.sleep(3)
 shell("setprop", "log.tag.Tube", "DEBUG")
+shell("settings", "put", "global", "hide_error_dialogs", "1")  # "System UI isn't responding" would cover the app
 print(adb("install", "-r", APK))
 {"pages": pages, "playback": playback, "app": app}[PART]()
 log = adb("logcat", "-d")
@@ -732,6 +733,7 @@ errors = [l for l in log.splitlines() if "AndroidRuntime" in l and " E " in l]
 # Android's own uiautomator, which reads the screen for see(), sometimes falls over as it quits: not ours.
 ours = {l.split()[2] for l in errors if f"Process: {APP}" in l}
 crash = [l for l in errors if l.split()[2] in ours]
+crash += [l for l in log.splitlines() if f"ANR in {APP}" in l]
 if crash:
     problems.append("app crashed:\n" + "\n".join(crash[:40]))
 print("\n".join(l for l in log.splitlines() if " Tube " in l or "Tube  " in l)[-3000:])
