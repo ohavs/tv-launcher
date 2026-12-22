@@ -129,7 +129,8 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   // Controls from the notification reach the site's player, and playback is reported.
   const calls = await page.evaluate(() => {
     const log = []; const p = document.querySelector('#movie_player');
-    Object.assign(p, { playVideo: () => log.push('play'), nextVideo: () => log.push('next'), getVideoData: () => ({ video_id: 'bbbbbbbbbbb', title: 'T', author: 'A' }), isMuted: () => true, unMute: () => log.push('unmute') });
+    Object.assign(p, { playVideo: () => log.push('play'), nextVideo: () => log.push('next'), getVideoData: () => ({ video_id: 'bbbbbbbbbbb', title: 'T', author: 'A' }), isMuted: () => !!p.silent, unMute: () => { p.silent = false; log.push('unmute'); } });
+    p.silent = true;
     for (const c of ['play', 'next', 'constructor']) TubeBridge.onmessage({ data: JSON.stringify({ t: 'do', c }) });
     document.querySelector('video').dispatchEvent(new Event('playing'));
     document.querySelector('video').dispatchEvent(new Event('playing'));
@@ -139,6 +140,17 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   const state = (await sent(page)).filter((m) => m.t === 'state').pop();
   assert.equal(state.box.length, 4);
   assert.deepEqual([state.on, state.id, state.title, state.channel, state.dur], [true, 'bbbbbbbbbbb', 'T', 'A', 100]);
+
+  // The next video is muted again by the site just after it began: sound comes back; later mutes are left alone.
+  assert.deepEqual(await page.evaluate(() => {
+    const p = document.querySelector('#movie_player'), v = document.querySelector('video'), out = [];
+    const tick = (silent) => { p.silent = silent; v.dispatchEvent(new Event('timeupdate')); out.push(p.silent); };
+    v.currentTime = 50;
+    history.pushState({}, '', '/watch?v=fffffffffff');
+    p.getVideoData = () => ({ video_id: 'aaaaaaaaaaa' }); tick(true); tick(true); // still the video before
+    p.getVideoData = () => ({ video_id: 'fffffffffff' }); tick(true); tick(true);
+    return out;
+  }), [false, false, false, true]);
 
   // Opened sideways: the app is asked for a tap, and that tap (not the page's own doing) presses the fullscreen button. Once.
   const wide = await open('watch', 'https://m.youtube.com/watch?v=aaaaaaaaaaa', { width: 850, height: 400 });

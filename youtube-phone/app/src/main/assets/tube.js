@@ -495,11 +495,12 @@
   const soundOn = () => {
     const id = currentId();
     if (!watching || !id || id === soundOnFor) return;
-    soundOnFor = id;
     const player = api();
-    if (player?.isMuted?.()) player.unMute();
     const v = mainVideo();
+    if (player?.isMuted?.()) player.unMute();
     if (v && v.muted) v.muted = false;
+    // The player may still be on the video before, or mute this one once more while it starts: done when it has run with sound.
+    if (v && !v.muted && v.currentTime > 1 && player?.getVideoData?.().video_id === id && !player.isMuted?.()) soundOnFor = id;
   };
 
   const onMedia = (e) => {
@@ -626,6 +627,7 @@
   document.addEventListener('timeupdate', (e) => {
     const v = e.target;
     if (!(v instanceof HTMLMediaElement) || v.paused || skipAd(v) || !watching) return;
+    soundOn();
     const t = v.currentTime;
     for (const s of segments) {
       if (t >= s.start && t < s.end - 0.5) {
