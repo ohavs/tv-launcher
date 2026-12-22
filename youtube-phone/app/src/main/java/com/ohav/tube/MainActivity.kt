@@ -47,12 +47,14 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -85,6 +87,15 @@ class MainActivity : ComponentActivity() {
     private var openedAt = 0L
     private var pageScrolls = false
     private var browsePlaying = false
+    /** Shape of the video playing with sound in the browsed page (a Short); null when none is. */
+    private var browseVideo: Rational? = null
+    /** Whose video the picture-in-picture window shows. */
+    private var pipOf: Role? = null
+    /** The video whose comments were asked for along with it. */
+    private var commentsFor: String? = null
+    private val scripts = HashMap<Role, ScriptHandler>()
+    /** What the pages were last told of the settings. */
+    private var told = ""
     /** Paused by pushing the small window off the side. */
     private var pausedAside = false
     private var night = 0
@@ -107,9 +118,15 @@ class MainActivity : ComponentActivity() {
         filesWanted = null
     }
 
+    private val pickUpload = registerForActivityResult(ActivityResultContracts.GetContent()) { video ->
+        val send = Intent(Intent.ACTION_SEND).setType("video/*").setPackage(YOUTUBE_APP).putExtra(Intent.EXTRA_STREAM, video ?: return@registerForActivityResult)
+        runCatching { startActivity(send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { outside(UPLOAD_PAGE) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        told = prefs.forPage().toString()
         night = night()
         // Dev switch, adb only: `setprop log.tag.Tube DEBUG` → chrome://inspect.
         if (Log.isLoggable(TAG, Log.DEBUG)) WebView.setWebContentsDebuggingEnabled(true)
@@ -150,7 +167,8 @@ class MainActivity : ComponentActivity() {
                     fullscreen != null -> leaveFullscreen()
                     player.mode == PlayerLayer.Mode.FULL -> if (page != null && page.canGoBack()) page.goBack() else player.minimize()
                     browse.canGoBack() -> browse.goBack()
-                    else -> moveTaskToBack(true)
+                    // The system opens the small window by itself only for the home gesture.
+                    pipFor() == null || !runCatching { enterPictureInPictureMode(pipParams()) }.getOrDefault(false) -> moveTaskToBack(true)
                 }
             }
         })
@@ -194,6 +212,7 @@ class MainActivity : ComponentActivity() {
         val id = Uri.parse(url).getQueryParameter("v")
         if (watch != null && id != null && id == now?.id && player.mode != PlayerLayer.Mode.HIDDEN) {
             player.expand()
+            showComments(id)
             return
         }
         val page = watch ?: PlayerWebView(this).also {
@@ -251,10 +270,25 @@ class MainActivity : ComponentActivity() {
                 if (isMainFrame) onMessage(role, message.data ?: return@addWebMessageListener, reply)
             }
         }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            val script = assets.open("tube.js").bufferedReader().use { it.readText() }
-            WebViewCompat.addDocumentStartJavaScript(web, script.replace("'__ROLE__'", "'${role.name.lowercase()}'"), ORIGINS)
-        }
+        inject(web, role)
+    }
+
+    private fun inject(web: WebView, role: Role) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        val script = assets.open("tube.js").bufferedReader().use { it.readText() }
+            .replace("'__ROLE__'", "'${role.name.lowercase()}'").replace("'__SETTINGS__'", told)
+        scripts.remove(role)?.remove()
+        scripts[role] = WebViewCompat.addDocumentStartJavaScript(web, script, ORIGINS)
+    }
+
+    /** Back from the settings screen: the open pages follow at once, the next ones start with the new settings. */
+    private fun followSettings() {
+        val settings = prefs.forPage()
+        if (settings.toString() == told) return
+        told = settings.toString()
+        inject(browse, Role.BROWSE)
+        watch?.let { inject(it, Role.WATCH) }
+        for (role in Role.entries) send(role, JSONObject().put("t", "settings").put("values", settings))
     }
 
     private fun send(role: Role, message: JSONObject) {
@@ -271,21 +305,28 @@ class MainActivity : ComponentActivity() {
                 // Moving to another video inside the page: the site goes blank for a moment, the app shows the next still.
                 if (id != coveredId && Links.isVideoId(id)) coverUntilPlaying(id)
                 loadSegments(id, reply)
+                loadDislikes(id, reply)
+                showComments(id)
             }
             "skipped" -> if (role == Role.WATCH && !isInPictureInPictureMode) {
                 val from = (m.optDouble("from", 0.0) * 1000).toLong()
                 val above = if (player.mode == PlayerLayer.Mode.MINI) player.barHeight else 0
-                Snack.show(root, above, R.string.skipped, R.string.undo) { control("seek", from) }
+                Snack.show(root, above, SponsorBlock.category(m.optString("category")).done, R.string.undo) { control("seek", from) }
             }
             "state" -> if (role == Role.WATCH) NowPlaying.parse(m)?.let(::onPlayback) else {
                 browsePlaying = m.optBoolean("on")
+                val w = m.optInt("w")
+                val h = m.optInt("h")
+                browseVideo = if (m.optBoolean("sound") && w > 0 && h > 0) shape(w, h) else null
                 keepScreenOn()
+                updatePictureInPicture()
                 // A Short with sound takes over from the mini player.
                 if (m.optBoolean("sound") && now?.playing == true) control("pause", 0)
             }
             // A video link in the browsed page, or a channel/search link in the watch page.
             "open" -> {
                 val url = Links.internal(m.optString("url")) ?: return
+                commentsFor = Uri.parse(url).getQueryParameter("v")?.takeIf { m.optBoolean("comments") }
                 if (Links.isWatch(url)) openVideo(url) else { leaveFullscreen(); player.minimize(); browse.loadUrl(url) }
             }
             "route" -> if (role == Role.BROWSE) {
@@ -295,24 +336,78 @@ class MainActivity : ComponentActivity() {
             "back" -> if (role == Role.BROWSE) { if (browse.canGoBack()) browse.goBack() else browse.loadUrl(Links.HOME) }
             "gesture" -> if (role == Role.WATCH && landscape() && fullscreen == null && player.mode == PlayerLayer.Mode.FULL) lendTap()
             "mini" -> if (role == Role.WATCH) { leaveFullscreen(); player.minimize() }
-            "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
+            "settings" -> startInside(Intent(this, SettingsActivity::class.java))
+            "more" -> if (role == Role.BROWSE) Menus.more(this, ::go)
+            "create" -> if (role == Role.BROWSE) Menus.create(this, ::upload) { outside(STUDIO_PAGE) }
+            "inbox" -> if (role == Role.BROWSE) Menus.inbox(this, m.optJSONArray("items") ?: JSONArray()) { url ->
+                Links.internal(url)?.let { if (Links.isWatch(it)) openVideo(it) else browse.loadUrl(it) }
+            }
+            "notice" -> if (role == Role.BROWSE) notice(m.optString("what"), m.optString("id"))
             "share" -> {
                 val text = m.optString("text").takeIf(String::isNotBlank) ?: return
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, m.optString("title"))
-                startActivity(Intent.createChooser(send, null))
+                startInside(Intent.createChooser(send, null))
             }
             "voice" -> runCatching {
-                speak.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH))
+                speak.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
             }
             "touch" -> if (role == Role.BROWSE) pageScrolls = m.optBoolean("scrolls") else if (m.optBoolean("bar")) player.leaveTouchToPage()
         }
     }
 
-    private fun loadSegments(id: String, reply: JavaScriptReplyProxy) {
-        if (!prefs.sponsorBlock || !Links.isVideoId(id)) return
+    /** A screen of this app, or one that returns to it: not "leaving", so no small window (Android 11 and older ask). */
+    private fun startInside(intent: Intent) = startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+
+    private fun outside(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    }
+
+    /** To a place of tube.js's, by the site itself: the page is not loaded anew. */
+    private fun go(place: String) = send(Role.BROWSE, JSONObject().put("t", "do").put("c", "go").put("to", place))
+
+    /** The mobile site has no uploads: the YouTube app takes the video when there is one, else YouTube Studio's page. */
+    private fun upload() {
+        val app = runCatching { packageManager.getApplicationInfo(YOUTUBE_APP, 0).enabled }.getOrDefault(false)
+        if (!app || runCatching { pickUpload.launch("video/*") }.isFailure) outside(UPLOAD_PAGE)
+    }
+
+    private fun notice(what: String, id: String) {
+        val above = player.barHeight
+        when (what) {
+            "saved" -> Snack.show(root, above, R.string.saved, R.string.undo) {
+                send(Role.BROWSE, JSONObject().put("t", "do").put("c", "unsave").put("id", id))
+            }
+            "unsaved" -> Snack.show(root, above, R.string.unsaved)
+            "signin" -> Snack.show(root, above, R.string.sign_in_first, R.string.sign_in) { go("you") }
+            else -> Snack.show(root, above, R.string.action_failed)
+        }
+    }
+
+    private fun showComments(id: String?) {
+        if (id == null || id != commentsFor) return
+        commentsFor = null
+        control("comments", 0)
+    }
+
+    private fun loadDislikes(id: String, reply: JavaScriptReplyProxy) {
+        if (!prefs.dislikes || !Links.isVideoId(id)) return
         lifecycleScope.launch {
             try {
-                val segments = SponsorBlock.segments(id)
+                Dislikes.count(id)?.let { reply.postMessage(Dislikes.message(id, it).toString()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "dislikes", e)
+            }
+        }
+    }
+
+    private fun loadSegments(id: String, reply: JavaScriptReplyProxy) {
+        val wanted = prefs.skipped
+        if (wanted.isEmpty() || !Links.isVideoId(id)) return
+        lifecycleScope.launch {
+            try {
+                val segments = SponsorBlock.segments(id, wanted)
                 if (segments.isNotEmpty()) reply.postMessage(SponsorBlock.message(id, segments))
             } catch (e: CancellationException) {
                 throw e
@@ -401,14 +496,26 @@ class MainActivity : ComponentActivity() {
 
     private val canPip by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
 
-    private fun wantsPip() = canPip && prefs.onLeave == Prefs.LEAVE_PIP && now?.playing == true && player.mode != PlayerLayer.Mode.HIDDEN
+    /** Whose video goes into the small window if the app is left now; null: none does. */
+    private fun pipFor(): Role? = when {
+        !canPip || prefs.onLeave != Prefs.LEAVE_PIP -> null
+        now?.playing == true && player.mode != PlayerLayer.Mode.HIDDEN -> Role.WATCH
+        browseVideo != null -> Role.BROWSE
+        else -> null
+    }
+
+    private fun shape(width: Int, height: Int): Rational {
+        val ratio = (width.toFloat() / height).coerceIn(0.42f, 2.38f) // Android's limits
+        return Rational((ratio * 1000).toInt(), 1000)
+    }
 
     private fun pipParams(): PictureInPictureParams {
         val state = now
+        val of = pipFor()
         val builder = PictureInPictureParams.Builder()
-        if (state != null && state.width > 0 && state.height > 0) {
-            val ratio = (state.width.toFloat() / state.height).coerceIn(0.42f, 2.38f) // Android's limits
-            builder.setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+        if (of == Role.BROWSE) builder.setAspectRatio(browseVideo)
+        else if (state != null && state.width > 0 && state.height > 0) {
+            builder.setAspectRatio(shape(state.width, state.height))
             if (player.mode == PlayerLayer.Mode.FULL && fullscreen == null) {
                 val at = IntArray(2).also(player::getLocationInWindow)
                 val density = resources.displayMetrics.density
@@ -418,7 +525,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(wantsPip())
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(of != null)
         return builder.build()
     }
 
@@ -429,20 +536,26 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // From Android 12 the system does this itself (setAutoEnterEnabled).
-        if (Build.VERSION.SDK_INT < 31 && wantsPip()) runCatching { enterPictureInPictureMode(pipParams()) }
+        if (Build.VERSION.SDK_INT < 31 && pipFor() != null) runCatching { enterPictureInPictureMode(pipParams()) }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode) {
-            if (fullscreen == null) { pull.visibility = View.GONE; player.bare(true) }
+            pipOf = pipFor() ?: if (player.mode == PlayerLayer.Mode.HIDDEN) Role.BROWSE else Role.WATCH
+            if (pipOf == Role.BROWSE) { player.visibility = View.INVISIBLE; bareBrowse(true) }
+            else if (fullscreen == null) { pull.visibility = View.GONE; player.bare(true) }
             return
         }
+        if (pipOf == Role.BROWSE) { player.visibility = View.VISIBLE; bareBrowse(false) }
+        pipOf = null
         pull.visibility = View.VISIBLE
         player.bare(false)
         // Closed with its X rather than opened back up.
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) control("pause", 0)
     }
+
+    private fun bareBrowse(on: Boolean) = send(Role.BROWSE, JSONObject().put("t", "bare").put("on", on))
 
     // ---- fullscreen ------------------------------------------------------------------------------
 
@@ -511,6 +624,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         browse.onResume()
         followTheme()
+        followSettings()
+        updatePictureInPicture()
         send(Role.WATCH, JSONObject().put("t", "away").put("on", false))
     }
 
@@ -655,6 +770,9 @@ class MainActivity : ComponentActivity() {
         private const val STATE_VIDEO = "video"
         private const val STATE_MINI = "mini"
         private var sameProcess = false
+        private const val YOUTUBE_APP = "com.google.android.youtube"
+        private const val STUDIO_PAGE = "https://studio.youtube.com/"
+        private const val UPLOAD_PAGE = "https://studio.youtube.com/channel/UC/videos/upload?d=ud"
         private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
         private const val COVER_LIMIT_MS = 8000L
         private const val START_LIMIT_MS = 15_000L

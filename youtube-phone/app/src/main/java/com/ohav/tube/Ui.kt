@@ -7,6 +7,7 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -15,6 +16,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
@@ -79,9 +82,37 @@ class Row(context: Context, icon: Int, title: CharSequence, summary: CharSequenc
     }
 }
 
+/** A row with a switch at its end: the row is the button, the switch only shows the state. */
+@Suppress("UseSwitchCompatOrMaterialCode")
+fun Context.switchRow(icon: Int, title: Int, summary: Int?, on: Boolean, onChange: (Boolean) -> Unit): Row {
+    val switch = Switch(this).apply {
+        isChecked = on
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    lateinit var row: Row
+    fun tell() { if (Build.VERSION.SDK_INT >= 30) row.stateDescription = getString(if (switch.isChecked) R.string.on else R.string.off) }
+    row = Row(this, icon, getString(title), summary?.let(::getString), switch) {
+        switch.isChecked = !switch.isChecked
+        tell()
+        onChange(switch.isChecked)
+    }
+    tell()
+    return row
+}
+
 /** A panel that slides up from the bottom, as the app's menus do. Dragging it down or tapping beside it closes it. */
 class Sheet(activity: ComponentActivity, title: CharSequence?) : Dialog(activity, R.style.Sheet) {
     val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private var scroller: View? = null
+
+    /** For content taller than the screen. */
+    fun scrolling(list: View) {
+        val view = ScrollView(context).apply { addView(list); isVerticalScrollBarEnabled = false }
+        scroller = view
+        content.addView(view)
+    }
 
     init {
         val card = LinearLayout(activity).apply {
@@ -98,7 +129,7 @@ class Sheet(activity: ComponentActivity, title: CharSequence?) : Dialog(activity
             })
             addView(content)
         }
-        val space = DragDown(activity, card) { dismiss() }
+        val space = DragDown(activity, card, { scroller }) { dismiss() }
         space.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         space.setOnClickListener { cancel() }
         setContentView(space, ViewGroup.LayoutParams(-1, -1))
@@ -119,14 +150,14 @@ class Sheet(activity: ComponentActivity, title: CharSequence?) : Dialog(activity
     }
 
     @SuppressLint("ViewConstructor")
-    private class DragDown(context: Context, private val card: View, private val close: () -> Unit) : FrameLayout(context) {
+    private class DragDown(context: Context, private val card: View, private val scroller: () -> View?, private val close: () -> Unit) : FrameLayout(context) {
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var downY = 0f
         private var held = false
 
         override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) { downY = e.y; held = false }
-            if (e.actionMasked == MotionEvent.ACTION_MOVE && downY >= card.top && e.y - downY > slop) held = true
+            if (e.actionMasked == MotionEvent.ACTION_MOVE && downY >= card.top && e.y - downY > slop && scroller()?.canScrollVertically(-1) != true) held = true
             return held
         }
 
@@ -163,7 +194,7 @@ class Sheet(activity: ComponentActivity, title: CharSequence?) : Dialog(activity
 
 /** A short notice at the bottom of the screen, with one thing to do about it. */
 object Snack {
-    fun show(root: FrameLayout, bottom: Int, text: Int, action: Int, onAction: () -> Unit) {
+    fun show(root: FrameLayout, bottom: Int, text: Int, action: Int? = null, onAction: () -> Unit = {}) {
         val context = root.context
         root.findViewWithTag<View>(this)?.let(root::removeView)
         val view = LinearLayout(context).apply {
@@ -172,11 +203,12 @@ object Snack {
             isClickable = true
             elevation = context.dp(10).toFloat()
             background = GradientDrawable().apply { cornerRadius = context.dp(8).toFloat(); setColor(context.getColor(R.color.text)) }
+            minimumHeight = context.dp(48)
             setPadding(context.dp(16), 0, context.dp(4), 0)
             addView(context.label(context.getString(text), 14f, R.color.page), LinearLayout.LayoutParams(0, -2, 1f))
         }
         fun close() = view.animate().alpha(0f).setDuration(150).withEndAction { root.removeView(view) }.start()
-        view.addView(context.label(context.getString(action), 14f, R.color.accent_inverse, bold = true).apply {
+        if (action != null) view.addView(context.label(context.getString(action), 14f, R.color.accent_inverse, bold = true).apply {
             gravity = Gravity.CENTER
             minHeight = context.dp(48)
             setPadding(context.dp(12), 0, context.dp(12), 0)

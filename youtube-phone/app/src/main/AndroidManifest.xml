@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Uploads go to the YouTube app when it is there. -->
+    <queries>
+        <package android:name="com.google.android.youtube" />
+    </queries>
+
     <!-- allowBackup=false: the Google session cookies never leave the phone. -->
     <application
         android:allowBackup="false"

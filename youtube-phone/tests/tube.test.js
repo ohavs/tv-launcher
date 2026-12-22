@@ -26,14 +26,16 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
 (async () => {
   const browser = await chromium.launch();
   const errors = [];
-  const open = async (role, url, viewport = { width: 400, height: 850 }) => {
+  const open = async (role, url, viewport = { width: 400, height: 850 }, { body = html, settings, answer = () => 200, replies = {} } = {}) => {
   const page = await browser.newPage({ viewport, hasTouch: true, isMobile: true });
+  page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/*', (r) => (r.request().url().includes('/youtubei/')
+  const reply = (url) => Object.entries(replies).find(([path]) => url.includes(path))?.[1];
+  await page.route('**/*', (r) => reply(r.request().url()) ? r.fulfill({ json: reply(r.request().url()) }) : (/like\/|edit_playlist/.test(r.request().url()) ? r.fulfill({ status: answer(r.request().url()), json: {} }) : r.request().url().includes('/youtubei/')
     ? r.fulfill({ json: r.request().url().includes('get_watch') ? [{ playerResponse: player }, { watchNextResponse: feed }] : player })
-    : r.fulfill({ contentType: 'text/html', body: html })));
+    : r.fulfill({ contentType: 'text/html', body })));
   await page.addInitScript(() => { window.sent = []; window.TubeBridge = { postMessage: (m) => window.sent.push(m) }; });
-  await page.addInitScript(script.replace("'__ROLE__'", `'${role}'`));
+  await page.addInitScript(script.replace("'__ROLE__'", `'${role}'`).replace("'__SETTINGS__'", settings ? JSON.stringify(settings) : "'__SETTINGS__'"));
   await page.goto(url);
   return page;
   };
@@ -75,7 +77,7 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
     return [first, now];
   });
   assert.deepEqual(at, [20, 19]);
-  assert((await sent(page)).some((m) => m.t === 'skipped' && m.from === 10));
+  assert((await sent(page)).some((m) => m.t === 'skipped' && m.from === 10 && m.category === 'sponsor'));
 
   // A finger is not a mouse: no hover, and only the seek bar and the cards are spared the emulated press.
   const heard = async (p, selector) => {
@@ -185,6 +187,101 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   await home.tap('ytm-home-logo');
   assert.deepEqual((await sent(home)).filter((m) => m.t !== 'route').pop(), { t: 'back' });
   await home.waitForFunction(() => window.sent.some((m) => { const x = JSON.parse(m); return x.t === 'route' && x.pull === true; }), null, { timeout: 5000 });
+
+  // The app's look around the feed. This stand-in has the site's bar, microphone button and one card of each kind.
+  const bar = { responseContext: {}, items: [{ pivotBarRenderer: { items: ['FEwhat_to_watch', 'FEshorts', 'FElibrary'].map((id) => ({ pivotBarItemRenderer: { pivotIdentifier: id, targetId: 'x' } })) } }] };
+  const card = (id, more = '') => `<ytm-rich-item-renderer><ytm-video-with-context-renderer><ytm-media-item><a href="/watch?v=${id}">still</a>${more}<div class="media-item-details"><div class="media-channel">face</div>
+    <div class="media-item-info"><div class="media-item-metadata"><a href="/watch?v=${id}"><h3 class="media-item-headline"><span class="ytAttributedStringHost">Title</span></h3><div><ytm-badge-and-byline-renderer>${
+    ['Channel', '1.2M views', '3 days ago'].map((t) => `<span class="ytmBadgeAndBylineRendererItemByline"><span class="ytAttributedStringHost">${t}</span></span>`).join('')}</ytm-badge-and-byline-renderer></div></a></div></div></div></ytm-media-item></ytm-video-with-context-renderer></ytm-rich-item-renderer>`;
+  const front = `<!doctype html><html lang="en"><body><ytm-app style="display:block"><ytm-mobile-topbar-renderer style="position:fixed;top:0;height:48px"><header><button class="topbar-button-search-button">s</button></header>
+    <div class="ytSearchboxComponentVoiceSearchWrapper"><button id="mic">mic</button></div></ytm-mobile-topbar-renderer>
+    ${card('aaaaaaaaaaa')}${card('bbbbbbbbbbb')}${card('ccccccccccc', '<yt-collections-stack></yt-collections-stack>')}
+    <ytm-rich-section-renderer id="shelf"><ytm-shorts-lockup-view-model>short</ytm-shorts-lockup-view-model></ytm-rich-section-renderer>
+    <ytm-pivot-bar-renderer style="position:fixed;bottom:0;height:48px;display:flex"></ytm-pivot-bar-renderer></ytm-app><script>
+    window.ytcfg = { get: (k) => k === 'LOGGED_IN' };
+    const data = JSON.parse(${JSON.stringify(JSON.stringify(bar))}); window.places = data.items[0].pivotBarRenderer.items.map((i) => i.pivotBarItemRenderer);
+    for (const p of places) { const i = document.createElement('ytm-pivot-bar-item-renderer'), t = document.createElement('div');
+      t.className = 'pivot-bar-item-tab ' + ({ FEshorts: 'pivot-shorts', FEwhat_to_watch: 'pivot-w2w' }[p.pivotIdentifier] || p.targetId); t.textContent = p.targetId; i.append(t); i.style.width = '40px';
+      t.addEventListener('click', () => history.pushState({}, '', p.navigationEndpoint?.commandMetadata.webCommandMetadata.url || '/')); document.querySelector('ytm-pivot-bar-renderer').append(i); }
+    const top_ = JSON.parse('{"responseContext":{},"topbar":{"mobileTopbarRenderer":{"voiceSearchButton":{"buttonRenderer":{"serviceEndpoint":{"voice":1}}}}}}');
+    const command = top_.topbar.mobileTopbarRenderer.voiceSearchButton.buttonRenderer.serviceEndpoint;
+    window.commands = []; document.querySelector('#mic').addEventListener('click', () => { commands.push(JSON.stringify(command)); fetch(command.commandMetadata.webCommandMetadata.apiUrl, { method: 'POST' }); });
+    </script></body></html>`;
+  let status = 200;
+  const feedPage = await open('browse', 'https://m.youtube.com/', undefined, { body: front, answer: () => status });
+  await feedPage.waitForSelector('.tube-tabs button');
+  const shown = (selector) => feedPage.evaluate((q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).map((e) => e.textContent), selector);
+  assert.deepEqual(await shown('.tube-tabs button'), ['Home', 'Subs', 'Music', 'Live', 'Podcasts', 'More']);
+  assert.deepEqual((await feedPage.evaluate(() => places.map((p) => p.pivotIdentifier))).slice(0, 5), ['FEwhat_to_watch', 'FEshorts', 'tube-create', 'FElibrary', 'FEsubscriptions']);
+  assert.equal((await shown('.pivot-bar-item-tab')).length, 4);
+  assert.deepEqual((await shown('.media-item-details .ytAttributedStringHost')).slice(0, 4), ['Title', 'Channel', '1.2M', '3d ago']);
+  assert.equal(await feedPage.locator('.tube-acts').count(), 2); // a mix has nothing to like
+  await feedPage.tap('.tube-tabs [data-name=music]');
+  await feedPage.waitForFunction(() => location.pathname.startsWith('/channel/') && document.querySelector('.tube-tabs [data-name=music]').getAttribute('aria-selected') === 'true');
+  assert.equal(await feedPage.evaluate(() => document.documentElement.classList.contains('tube-sub')), false);
+  await feedPage.tap('.tube-tabs [data-name=home]');
+  await feedPage.waitForFunction(() => location.pathname === '/');
+  await feedPage.tap('.tube-tabs [data-name=more]');
+  assert.deepEqual((await sent(feedPage)).filter((m) => m.t !== 'touch').pop(), { t: 'more' });
+  await feedPage.tap('.tube-create');
+  assert.deepEqual((await sent(feedPage)).filter((m) => m.t !== 'touch').pop(), { t: 'create' });
+
+  // Like and save are sent by the site's own button; a refusal takes the mark back; the video doesn't open.
+  const pressed = (kind) => feedPage.evaluate((k) => document.querySelector(`.tube-acts [data-kind=${k}]`).getAttribute('aria-pressed'), kind);
+  await feedPage.tap('.tube-acts [data-kind=like]');
+  await feedPage.waitForTimeout(500);
+  assert.equal(await pressed('like'), 'true');
+  assert.deepEqual(JSON.parse(await feedPage.evaluate(() => commands.pop())).likeEndpoint, { status: 'LIKE', target: { videoId: 'aaaaaaaaaaa' } });
+  await feedPage.tap('.tube-acts [data-kind=save]');
+  await feedPage.waitForFunction(() => window.sent.includes('{"t":"notice","what":"saved","id":"aaaaaaaaaaa"}'));
+  status = 401;
+  await feedPage.tap('.tube-acts [data-kind=like]');
+  await feedPage.waitForFunction(() => window.sent.includes('{"t":"notice","what":"failed"}'));
+  assert.equal(await pressed('like'), 'true');
+  assert(!(await sent(feedPage)).some((m) => m.t === 'open' || m.t === 'voice'));
+  await feedPage.tap('.tube-acts [data-kind=comments]');
+  assert.deepEqual((await sent(feedPage)).filter((m) => m.t !== 'touch').pop(), { t: 'open', url: 'https://m.youtube.com/watch?v=aaaaaaaaaaa', comments: true });
+  await feedPage.tap('#mic');
+  assert.deepEqual((await sent(feedPage)).filter((m) => m.t !== 'touch').pop(), { t: 'voice' });
+
+  // Shorts: the tab and the shelves are hidden each by its own switch, at once.
+  const shorts = async () => [(await shown('.pivot-shorts')).length, (await shown('#shelf')).length];
+  assert.deepEqual(await shorts(), [1, 1]);
+  await tell(feedPage, { t: 'settings', values: { shortsTab: false, shortsFeed: true } });
+  assert.deepEqual(await shorts(), [0, 1]);
+  await tell(feedPage, { t: 'settings', values: { shortsTab: true, shortsFeed: false } });
+  assert.deepEqual(await shorts(), [1, 0]);
+  await feedPage.evaluate(() => history.pushState({}, '', '/@chan/shorts'));
+  assert.deepEqual(await shorts(), [1, 1]);
+  const without = await open('browse', 'https://m.youtube.com/', undefined, { body: front, settings: { shortsTab: false, shortsFeed: false } });
+  assert.deepEqual(await without.evaluate(() => ['.pivot-shorts', '#shelf'].map((q) => document.querySelector(q).getClientRects().length)), [0, 0]);
+  assert.equal(await without.evaluate(() => JSON.parse('{"responseContext":{},"a":[{"showDialogCommand":{"panelLoadingStrategy":{"inlineContent":{"dialogViewModel":{"customContent":{"bkaEnforcementMessageViewModel":{}}}}}}},{"b":1}]}').a.length), 1);
+
+  // The bell comes once YouTube answers for this account, and hands the app what is behind it.
+  assert.equal(await feedPage.locator('.tube-bell').count(), 0);
+  const told = await open('browse', 'https://m.youtube.com/', undefined, { body: front, replies: {
+    get_unseen_count: { actions: [{ updateNotificationsUnseenCountAction: { unseenCount: 12 } }] },
+    get_notification_menu: { x: [{ notificationRenderer: { shortMessage: { simpleText: 'New video' }, sentTimeText: { simpleText: '2 hours ago' }, read: false, thumbnail: { thumbnails: [{ url: 'https://yt3.ggpht.com/a' }] },
+      navigationEndpoint: { commandMetadata: { webCommandMetadata: { url: '/watch?v=ddddddddddd' } } } } }] },
+  } });
+  await told.evaluate(() => fetch('/youtubei/v1/browse', { method: 'POST', headers: { Authorization: 'x' } }).then(() => 1));
+  await told.waitForSelector('.tube-bell');
+  assert.equal(await told.textContent('.tube-bell'), '9+');
+  await told.tap('.tube-bell');
+  await told.waitForFunction(() => document.querySelector('.tube-bell').textContent === '');
+  assert.deepEqual((await sent(told)).find((m) => m.t === 'inbox').items, [{ text: 'New video', time: '2 hours ago', fresh: true, face: 'https://yt3.ggpht.com/a', still: '', url: 'https://m.youtube.com/watch?v=ddddddddddd' }]);
+
+  // Dislikes stand after the likes, for the video on screen only; comments open once they are there.
+  const under = `<!doctype html><html lang="en"><body><yt-video-subtitle-view-model><span class="ytVideoSubtitleViewModelSubtitleContent"><span class="ytAttributedStringHost">@chan</span> <span class="ytAttributedStringHost" aria-label="19 million likes">19M likes</span> <span class="ytAttributedStringHost">1.8B views</span></span></yt-video-subtitle-view-model></body></html>`;
+  const below = await open('watch', 'https://m.youtube.com/watch?v=aaaaaaaaaaa', undefined, { body: under });
+  await tell(below, { t: 'dislikes', id: 'bbbbbbbbbbb', count: 5 });
+  await tell(below, { t: 'dislikes', id: 'aaaaaaaaaaa', count: 612345 });
+  assert.equal(await below.evaluate(() => document.querySelector('.ytVideoSubtitleViewModelSubtitleContent').textContent), '@chan 19M likes 612.3K dislikes 1.8B views');
+  await tell(below, { t: 'do', c: 'comments' });
+  await below.evaluate(() => { const e = document.createElement('comments-entry-point-teaser-view-model'); e.textContent = 'c'; e.addEventListener('click', () => { window.openedComments = (window.openedComments || 0) + 1; }); document.body.append(e); });
+  await below.waitForTimeout(900);
+  assert.equal(await below.evaluate(() => window.openedComments), 1);
+
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('ok');

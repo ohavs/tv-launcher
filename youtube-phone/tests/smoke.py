@@ -183,6 +183,50 @@ def trace_pauses():
       document.addEventListener('pause', () => window.__pauses.push('paused'), true); return 1; })()""")
 
 
+def around_the_feed():
+    """The app's tabs above the feed and buttons below it (signed out: no Subs, and Home itself is empty)."""
+    tabs = evaluate("browse", "[...document.querySelectorAll('.tube-tabs button')].map((b) => b.textContent)")
+    check("tabs above the feed", tabs == ["Home", "Music", "Live", "Podcasts", "More"], tabs)
+    bar = evaluate("browse", "[...document.querySelectorAll('.pivot-bar-item-tab')].filter((e) => e.offsetWidth).length")
+    check("four buttons in the bottom bar", bar == 4, bar)
+    evaluate("browse", "window.__same = 1")
+    tap_in_page("browse", ".tube-tabs [data-name=music]")
+    state = until("browse", lambda s: "/channel/UC-9" in s["url"], 15)
+    time.sleep(5)
+    check("a tab moves without loading the page anew", "/channel/UC-9" in state["url"] and evaluate("browse", "window.__same") == 1, state["url"])
+    shot("tab-music")
+    tap_in_page("browse", ".tube-tabs [data-name=more]")
+    time.sleep(1)
+    shot("more")
+    press("^Gaming$")
+    state = until("browse", lambda s: s["url"].endswith("/gaming"), 15)
+    check("More leads to its places", state["url"].endswith("/gaming"), state["url"])
+    tap_in_page("browse", ".tube-create")
+    check("+ opens its panel", see("Upload a video", 5))
+    shot("create")
+    shell("input", "keyevent", "BACK")
+
+    # A Short playing with sound goes on in the floating window too.
+    open_link("https://m.youtube.com/shorts/")
+    short = "(() => { const v = document.querySelector('#movie_player video'); return v && !v.paused && !v.muted && v.videoWidth ? [v.currentTime, innerWidth] : null; })()"
+    for _ in range(20):
+        if evaluate("browse", short):
+            break
+        time.sleep(1)
+    shot("short")
+    if not evaluate("browse", short):
+        print("UNVERIFIED: no Short played here, its floating window was not checked")
+        return
+    shell("input", "keyevent", "HOME")
+    time.sleep(3)
+    check("leaving a Short opens the floating window", "pinned" in shell("dumpsys", "activity", "activities"))
+    shot("short-pip")
+    check("the Short plays on in it", evaluate("browse", short), evaluate("browse", short))
+    open_link()
+    time.sleep(2)
+    check("back from it the page is whole again", evaluate("browse", "!document.documentElement.classList.contains('tube-bare')"))
+
+
 def pages():
     shell("cmd", "uimode", "night", "yes")
     for name, url in [("home", None), ("search", "https://m.youtube.com/results?search_query=lofi+music"),
@@ -194,6 +238,8 @@ def pages():
         no_ads(name, state)
         time.sleep(8)
         shot(name)
+        if name == "home":
+            around_the_feed()
     check("the site follows the phone's dark mode", evaluate("browse", "matchMedia('(prefers-color-scheme: dark)').matches"))
 
     # Scrolling with the finger on a card lights nothing up: no frame, no grey background.
@@ -538,11 +584,24 @@ def app():
     time.sleep(2)
     check("the gear opens the settings", "SettingsActivity" in on_top(), on_top())
     shot("settings")
+    # The floating window can be turned off in the phone's own settings: the row says so.
+    shell("appops", "set", APP, "PICTURE_IN_PICTURE", "ignore")
+    shell("input", "keyevent", "HOME")
+    shell("am", "start", "-W", "-n", APP + "/.SettingsActivity")
+    check("a blocked floating window is told", see("Floating windows are blocked", 5))
+    shell("appops", "set", APP, "PICTURE_IN_PICTURE", "allow")
+    shell("input", "keyevent", "HOME")
+    shell("am", "start", "-W", "-n", APP + "/.SettingsActivity")
     press("When leaving during a video")
     shot("choices")
     press("Pause")
     check("the choice shows in its row", see("^Pause$", 5))
-    press("Skip sponsor segments")
+    press("Shorts tab")
+    press("Skip automatically")
+    shot("skips")
+    press("^Endings$")
+    shell("input", "keyevent", "BACK")
+    check("the kinds to skip show in their row", see("Sponsors · Self-promotion · Reminders · Intros · Not music", 5))
     shot("settings-changed")
     shell("cmd", "uimode", "night", "no")
     time.sleep(3)
@@ -562,6 +621,7 @@ def app():
     check("YouTube's own settings open in the app", "select_site" in state["url"], state["url"])
     time.sleep(3)
     shot("site-settings-he")
+    check("the page follows the Shorts switch", evaluate("browse", "document.documentElement.classList.contains('tube-no-shorts-tab')"))
 
     shell("cmd", "connectivity", "airplane-mode", "enable")
     time.sleep(3)
@@ -578,6 +638,9 @@ def app():
 
     # A real update, first without the permission, then declined, then accepted.
     shell("am", "start", "-W", "-n", APP + "/.SettingsActivity")
+    size, _, _, _ = screen()
+    shell("input", "swipe", str(size[0] // 2), str(size[1] * 7 // 10), str(size[0] // 2), str(size[1] * 3 // 10), "300")
+    time.sleep(1)
     press("בדוק עדכונים")
     if not see("יש עדכון", 25):
         shot("update-he")

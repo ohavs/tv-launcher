@@ -9,20 +9,31 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 
-/** Community-marked sponsor segments (sponsor.ajay.app). */
+/** Community-marked segments of a video that most people skip (sponsor.ajay.app). */
 object SponsorBlock {
     data class Segment(val start: Double, val end: Double, val category: String)
 
-    private val CATEGORIES = listOf("sponsor", "selfpromo")
+    enum class Category(val id: String, val title: Int, val more: Int, val done: Int, val byDefault: Boolean) {
+        SPONSOR("sponsor", R.string.skip_sponsor, R.string.skip_sponsor_more, R.string.skipped_sponsor, true),
+        SELF_PROMO("selfpromo", R.string.skip_selfpromo, R.string.skip_selfpromo_more, R.string.skipped_selfpromo, true),
+        INTERACTION("interaction", R.string.skip_interaction, R.string.skip_interaction_more, R.string.skipped_interaction, true),
+        INTRO("intro", R.string.skip_intro, R.string.skip_intro_more, R.string.skipped_intro, true),
+        OUTRO("outro", R.string.skip_outro, R.string.skip_outro_more, R.string.skipped_outro, true),
+        MUSIC("music_offtopic", R.string.skip_music, R.string.skip_music_more, R.string.skipped_music, true),
+        PREVIEW("preview", R.string.skip_preview, R.string.skip_preview_more, R.string.skipped_preview, false),
+        FILLER("filler", R.string.skip_filler, R.string.skip_filler_more, R.string.skipped_filler, false),
+    }
+
+    fun category(id: String) = Category.entries.firstOrNull { it.id == id } ?: Category.SPONSOR
 
     /**
      * Uses the hash-prefix endpoint, so the server never learns which video is playing:
      * it returns every video whose id hashes to the same 4-character prefix.
      */
-    suspend fun segments(videoId: String): List<Segment> = withContext(Dispatchers.IO) {
+    suspend fun segments(videoId: String, wanted: Set<String>): List<Segment> = withContext(Dispatchers.IO) {
         val prefix = MessageDigest.getInstance("SHA-256").digest(videoId.toByteArray())
             .joinToString("") { "%02x".format(it) }.take(4)
-        val categories = URLEncoder.encode(JSONArray(CATEGORIES).toString(), "UTF-8")
+        val categories = URLEncoder.encode(JSONArray(wanted).toString(), "UTF-8")
         val conn = URL("https://sponsor.ajay.app/api/skipSegments/$prefix?categories=$categories").openConnection() as HttpURLConnection
         conn.connectTimeout = 5000
         conn.readTimeout = 5000
@@ -35,7 +46,7 @@ object SponsorBlock {
                 ?.optJSONArray("segments")
                 ?.let { segs -> (0 until segs.length()).map { segs.getJSONObject(it) } }
                 .orEmpty()
-                .filter { it.optString("actionType", "skip") == "skip" && it.optString("category") in CATEGORIES }
+                .filter { it.optString("actionType", "skip") == "skip" && it.optString("category") in wanted }
                 .mapNotNull { s ->
                     val range = s.optJSONArray("segment") ?: return@mapNotNull null
                     Segment(range.getDouble(0), range.getDouble(1), s.optString("category"))
