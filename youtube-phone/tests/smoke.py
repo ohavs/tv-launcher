@@ -418,7 +418,7 @@ def playback():
     check("a re-created screen carries on with the video", playing(state) and state["video"]["t"] >= at - 3, (at, state))
     trace_pauses()
     shell("settings", "put", "system", "user_rotation", "1")
-    state = until("watch", lambda s: s["fullscreen"], 6)
+    state = until("watch", lambda s: s["fullscreen"], 20)  # the page has only just loaded: its button may still be on the way
     check("turning the phone goes fullscreen", state["fullscreen"], state)
     if not state["fullscreen"]:
         print("  buttons:", evaluate("watch", """[...document.querySelectorAll('#player-container-id button, #player-control-container button, ytm-app button')]

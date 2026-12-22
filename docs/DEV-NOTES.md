@@ -56,7 +56,10 @@
 - Picture-in-picture: `setAutoEnterEnabled` (Android 12+), `onUserLeaveHint` before. Closing it with X = pause.
 - The player page is never resized for mini/PiP, only scaled and clipped (`PlayerLayer.place`, `FullscreenFrame`): a small
   viewport made the site rearrange and stop the video.
-- Rotation → fullscreen: `requestFullscreen` without a tap is allowed only inside the `screen.orientation` change event.
+- Rotation → fullscreen: `requestFullscreen` without a tap is allowed only inside the `screen.orientation` change event. When the
+  site's button isn't there yet (or the video is opened sideways) the page puts up a cover and asks for `gesture`; the app
+  dispatches a real tap on it (`lendTap`) and that tap allows it.
+- The page reports playback only when something changes, and 0 just before jumping to `&t=` → `opening` / `nowAt` in `MainActivity`.
 - Android re-creates the screen on font/wallpaper changes → video + position are in the saved state (same process only).
 - WebView also lacks `navigator.share` and voice search → bridged to Android's share sheet / speech dialog.
 - YouTube enforces Trusted Types: build injected elements with DOM calls, not `innerHTML`.
@@ -75,6 +78,8 @@
   on three emulators (`app` installs the same build as 1.0.1 and updates it for real to the newest release) and publishes only from main. Push to a `claude/tube*` branch = same checks, no release, and small
   screenshots in the log (`@@name@@` base64 lines). Cloud IPs get
   google.com/sorry, or one video and then "confirm you're not a bot" (same with the script off) → such checks print UNVERIFIED.
+- Emulators in CI: no network for a while after boot (wait for `VALIDATED`); two `input tap`s in a row are too slow for a double tap
+  (start the first in the background); site controls hide after 3 s, so tap and act in one `adb shell` command.
 - `adb shell input swipe` with a short duration sends no MOVE events on a busy emulator: use ~2000 ms.
 - Debug: `adb shell setprop log.tag.Tube DEBUG`, reopen → chrome://inspect.
 
