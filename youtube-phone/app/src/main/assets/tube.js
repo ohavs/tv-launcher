@@ -467,13 +467,20 @@
   const sizes = new ResizeObserver(() => report());
   const watchSize = (v) => { if (v !== watched) { sizes.disconnect(); sizes.observe(v); watched = v; } };
 
+  let playing = false; // the browsed page: what the app was last told
   const report = () => {
     const v = mainVideo();
-    if (!v) return;
+    if (!v) { if (playing) { playing = false; post({ t: 'state', on: false }); } return; }
     const on = !v.paused && !v.ended;
     const at = v.getBoundingClientRect();
     const box = [at.left, at.top, at.right, at.bottom].map(Math.round);
-    if (!watching) { post({ t: 'state', on, sound: on && !v.muted && v.volume > 0, w: v.videoWidth, h: v.videoHeight, box }); return; }
+    if (!watching) {
+      playing = on;
+      const sound = on && !v.muted && v.volume > 0;
+      // The feed's silent previews are not something to take along in a floating window.
+      post({ t: 'state', on, sound, float: sound || (on && location.pathname.startsWith('/shorts')), w: v.videoWidth, h: v.videoHeight, box });
+      return;
+    }
     const data = api()?.getVideoData?.() || {};
     watchSize(v);
     post({
@@ -500,7 +507,7 @@
     if (e.type === 'playing') soundOn();
     report();
   };
-  ['playing', 'pause', 'ended', 'emptied', 'seeked', 'ratechange', 'durationchange', 'resize']
+  ['playing', 'pause', 'ended', 'emptied', 'seeked', 'ratechange', 'durationchange', 'resize', ...(watching ? [] : ['volumechange'])]
     .forEach((n) => document.addEventListener(n, onMedia, true));
 
   const commands = {
@@ -909,6 +916,7 @@
     let sent = '';
     setInterval(() => {
       showBack();
+      if (playing && mainVideo()?.paused !== false) report(); // a video taken off the page says nothing
       const bar = document.querySelector('ytm-pivot-bar-renderer');
       const msg = { t: 'route', bar: bar ? bar.offsetHeight : 0, pull: !location.pathname.startsWith('/shorts') && location.hash !== '#searching' };
       const key = stringify(msg);

@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
     private var openedAt = 0L
     private var pageScrolls = false
     private var browsePlaying = false
-    /** Shape of the video playing with sound in the browsed page (a Short); null when none is. */
+    /** Shape of the browsed page's video that goes along when the app is left (a Short); null when there is none. */
     private var browseVideo: Rational? = null
     /** Whose video the picture-in-picture window shows. */
     private var pipOf: Role? = null
@@ -303,7 +303,10 @@ class MainActivity : ComponentActivity() {
         pages[role] = reply
         val m = runCatching { JSONObject(data) }.getOrNull() ?: return
         when (m.optString("t")) {
-            "ready" -> { panels.remove(role); if (role == Role.WATCH) tellMode() }
+            "ready" -> {
+                panels.remove(role)
+                if (role == Role.WATCH) tellMode() else { browsePlaying = false; browseVideo = null; keepScreenOn(); updatePictureInPicture() }
+            }
             "panel" -> if (m.optBoolean("open")) panels.add(role) else panels.remove(role)
             "video" -> if (role == Role.WATCH) {
                 val id = m.optString("id")
@@ -322,7 +325,7 @@ class MainActivity : ComponentActivity() {
                 browsePlaying = m.optBoolean("on")
                 val w = m.optInt("w")
                 val h = m.optInt("h")
-                browseVideo = if (m.optBoolean("sound") && w > 0 && h > 0) shape(w, h) else null
+                browseVideo = if (m.optBoolean("float") && w > 0 && h > 0) shape(w, h) else null
                 m.optJSONArray("box")?.let { box ->
                     val (l, t, r, b) = (0..3).map { (box.optDouble(it) * resources.displayMetrics.density).toFloat() }
                     pull.video.set(l, t, r, b)

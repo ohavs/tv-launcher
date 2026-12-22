@@ -244,6 +244,17 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   await feedPage.tap('#mic');
   assert.deepEqual((await sent(feedPage)).filter((m) => m.t !== 'touch').pop(), { t: 'voice' });
 
+  // A Short that plays may float; one taken off the page no longer plays.
+  await feedPage.evaluate(() => {
+    const v = document.createElement('video'); v.className = 'fake'; document.body.append(v);
+    Object.defineProperties(v, { paused: { value: false }, muted: { value: false }, videoWidth: { value: 360 }, videoHeight: { value: 640 } });
+    v.dispatchEvent(new Event('playing'));
+  });
+  const last = (await sent(feedPage)).filter((m) => m.t === 'state').pop();
+  assert.deepEqual([last.on, last.sound, last.float, last.w, last.h], [true, true, true, 360, 640]);
+  await feedPage.evaluate(() => document.querySelector('.fake').remove());
+  await feedPage.waitForFunction(() => window.sent.filter((m) => m.includes('"state"')).pop() === '{"t":"state","on":false}');
+
   // Shorts: the tab and the shelves are hidden each by its own switch, at once.
   const shorts = async () => [(await shown('.pivot-shorts')).length, (await shown('#shelf')).length];
   assert.deepEqual(await shorts(), [1, 1]);
