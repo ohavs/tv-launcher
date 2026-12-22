@@ -1,0 +1,15 @@
+<resources>
+    <color name="page">#FFFFFF</color>
+    <color name="icon_bg">#1B1B1F</color>
+    <bool name="light_bars">true</bool>
+    <style name="Theme.Tube" parent="android:Theme.Material.Light">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@color/page</item>
+        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+    </style>
+    <style name="Theme.Tube.Settings" parent="android:Theme.Material.Light" />
+</resources>

@@ -9,6 +9,8 @@ on:
       - 'tools/**'
       - '*.cmd'
       - 'debloat.txt'
+      - 'youtube-phone/**'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Tube</string>
+    <string name="settings">הגדרות</string>
+    <string name="sponsorblock">דילוג על קטעי חסות (SponsorBlock)</string>
+    <string name="check_updates">בדוק עדכונים</string>
+    <string name="checking">בודק…</string>
+    <string name="up_to_date">מותקנת הגרסה האחרונה</string>
+    <string name="update_available">גרסה %1$s זמינה</string>
+    <string name="update_now">עדכן</string>
+    <string name="later">אחר כך</string>
+    <string name="downloading">מוריד %1$d%%</string>
+    <string name="update_failed">העדכון נכשל: %1$s</string>
+    <string name="allow_installs">אשר התקנות לאפליקציה הזו, ואז לחץ שוב על עדכן</string>
+    <string name="version">גרסה %1$s</string>
+    <string name="skipped">דילגתי על קטע חסות</string>
+    <string name="load_failed">YouTube לא נטען. הקש לניסיון חוזר</string>
+    <string name="old_webview">כדי להסיר פרסומות, עדכן את Android System WebView בחנות Play</string>
+</resources>
