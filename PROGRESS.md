@@ -6,7 +6,14 @@
 - L4 confirmed by user (2026-11-07): signed in, no ads in the account.
 - TV is set to: layout **Clock**, font Oswald, **our screensaver after 1 min**, photo every 1 min, cameras primary = channel 2.
 
-## Last session (2026-11-09, night) — stage 10 polish/perf
+## Last session (2026-12-22) — YouTube app for the phone (`youtube-phone/`)
+- User: wants on the phone what L4 gives on the TV — own app, no third-party apps (rejected Morphe/microG), own account.
+- Built "Tube" (`com.ohav.tube`): separate Gradle project, workflow `youtube-phone.yml`, releases `yt-v1.0.N` with
+  `--latest=false` (TV Home's updater reads `releases/latest`). Same signing secrets. TV app untouched.
+- Settings (SponsorBlock, "בדוק עדכונים") = long-press the app icon. Stops playing in the background, like the TV.
+- Open: sign-in and a full video with the user's account, only the user can check on the phone.
+
+## Session before (2026-11-09, night) — stage 10 polish/perf
 - User: dropped parking/cars (P); keeps motion → camera jumps first ("useful"). Asked about phone alerts → advised an
   always-on box + Frigate, not the TV (sleeps when off, weak CPU) — user dropped the idea.
 - Measured on TV: apps row + clock↔apps transition at 60 fps, idle 0 frames. Found a camera binding leak (every motion /

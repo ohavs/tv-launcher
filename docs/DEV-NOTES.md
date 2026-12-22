@@ -41,6 +41,14 @@
 - SmartTube **27.99** is installed (`com.teamsmart.videomanager.tv`, June 2025) — older than the Dec 2025 key compromise
   (bad builds 30.43/30.47; clean builds from 30.56 have a new package). User doesn't want to sign in to it.
 
+## YouTube on the phone (`youtube-phone/`)
+- `youtube.com/tv` needs a D-pad, so the phone uses `m.youtube.com` + the phone's own UA without `; wv` / `Version/x`.
+- First page load embeds `ytInitialPlayerResponse` / `ytInitialData` → cleaned by property setters in `assets/tube.js`;
+  the rest by the `JSON.parse` / `Response.json` hooks, plus `isInlinePlaybackNoAd` as on the TV.
+- Tests: `node youtube-phone/tests/tube.test.js` (stand-in page); CI opens the signed APK on an emulator before publishing
+  (`tests/smoke.py`, screenshots in the `smoke` artifact). Cloud IPs soon get google.com/sorry instead of videos.
+- Debug: `adb shell setprop log.tag.Tube DEBUG`, reopen → chrome://inspect.
+
 ## Testing rules
 - **Never use `monkey` to launch apps** — it injects a random event (e.g. MEDIA_PLAY → Spotify starts playing).
   Launch with: `cmd package resolve-activity --brief -c android.intent.category.LEANBACK_LAUNCHER <pkg>` → `am start -n <component>`.
