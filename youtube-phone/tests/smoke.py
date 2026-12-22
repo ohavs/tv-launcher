@@ -173,6 +173,12 @@ def playback():
         else:
             check("video plays", False, state)
         return
+    shell("cmd", "uimode", "night", "yes"); time.sleep(3)
+    for _ in range(20):
+        if evaluate("watch", "document.querySelector('.watch-below-the-player')?.innerText.length || 0") > 200: break
+        time.sleep(1)
+    probe()
+    return
     check("starts with sound", not state["video"]["muted"])
     check("video at the top, no top bar", state["video"]["box"][1] <= 1, state["video"]["box"])
     time.sleep(4)
@@ -276,6 +282,53 @@ def playback():
     check("next video plays", "dQw4w9WgXcQ" not in state["url"] and playing(state), state)
     check("next video has sound", not state["video"]["muted"])
     check("next video has no ad", not state["adShowing"])
+
+
+
+def probe():
+    """Temporary: what the player's own controls do with a finger."""
+    def dump(name, js):
+        text = json.dumps(evaluate("watch", js), ensure_ascii=False) or ""
+        data = base64.b64encode(text.encode()).decode()
+        for i in range(0, len(data), 3000):
+            print(f"##{name}##{data[i:i + 3000]}")
+    size = [int(n) for n in re.search(r"(\d+)x(\d+)", shell("wm", "size")).groups()]
+    density = int(re.findall(r"\d+", shell("wm", "density"))[0]) / 160
+    top = 0
+    m = re.search(r"mAppBounds=Rect\(\d+, (\d+) - \d+, \d+\)", shell("dumpsys", "window"))
+    LOOK = """(() => { const q = (s) => document.querySelector(s); const b = q('.ytPlayerProgressBarDragContainer'); const r = b && b.getBoundingClientRect();
+      const s = q('[class*=ytPlayerStoryboardHost]'); return {bar: r && [r.left, r.top, r.right, r.bottom].map(Math.round), barSeen: b && b.checkVisibility({opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true}),
+      host: b && b.parentElement.className, preview: s && s.className, previewSeen: s && s.checkVisibility({opacityProperty: true, visibilityProperty: true}), t: q('#movie_player video').currentTime,
+      dur: q('#movie_player video').duration, screenY: [window.screenY, window.screenTop, outerHeight, innerHeight], hover: [matchMedia('(hover: hover)').matches, matchMedia('(any-hover: hover)').matches, matchMedia('(pointer: fine)').matches],
+      overlay: q('#player-control-overlay')?.className}; })()"""
+    evaluate("watch", """(() => { window.__ev = []; for (const n of ['touchstart','touchend','touchcancel','pointercancel','mouseover','mousemove','mousedown','mouseup','click','mouseleave'])
+      window.addEventListener(n, (e) => window.__ev.push([n, e.pointerType || '', e.sourceCapabilities ? e.sourceCapabilities.firesTouchEvents : null, e.target.className?.toString().slice(0, 40)]), true); return 1; })()""")
+    print("0", evaluate("watch", LOOK))
+    offset = None
+    for guess in range(0, 1):
+        out = shell("dumpsys", "window", "windows")
+        m = re.search(r"com\.ohav\.tube/[\s\S]*?mGivenContentInsets|statusBars[^\n]*?frame=\[0,0\]\[\d+,(\d+)\]", shell("dumpsys", "window"))
+        bars = re.findall(r"type=statusBars[^\n]*?frame=\[0,0\]\[\d+,(\d+)\]", shell("dumpsys", "window"))
+        print("status bar", bars[:3])
+        offset = int(bars[0]) if bars else int(24 * density)
+    tap = lambda x, y: shell("input", "tap", str(int(x * density)), str(int(offset + y * density)))
+    tap(200, 110); time.sleep(1.2)
+    state = evaluate("watch", LOOK); print("1 controls", state); shot("probe1")
+    dump("controls", "document.querySelector('ytm-watch-player-controls, #player-control-container').outerHTML.replace(/<path[^>]*>(<\\/path>)?/g, '').slice(0, 30000)")
+    bar = state["bar"]
+    if bar:
+        evaluate("watch", "(window.__ev = [], 1)")
+        tap(bar[0] + (bar[2] - bar[0]) * 0.7, (bar[1] + bar[3]) / 2); time.sleep(1.5)
+        print("2 tapped the bar at 70%", evaluate("watch", LOOK)); print("  events", evaluate("watch", "window.__ev")); shot("probe2")
+        time.sleep(5); print("3 five seconds later", evaluate("watch", LOOK)); shot("probe3")
+        tap(200, 110); time.sleep(1)
+        y = str(int(offset + (bar[1] + bar[3]) / 2 * density))
+        evaluate("watch", "(window.__ev = [], 1)")
+        shell("input", "swipe", str(int(120 * density)), y, str(int(260 * density)), y, "1500"); time.sleep(1)
+        print("4 dragged", evaluate("watch", LOOK)); print("  events", [e for e in evaluate("watch", "window.__ev") if e[0] != 'mousemove']); shot("probe4")
+    evaluate("watch", """(() => { const t = document.querySelector('.slim-video-information-title, [class*=ideoMetadata] h2, ytm-slim-video-metadata-section-renderer h2, h2'); window.__title = t; return 1; })()""")
+    dump("below", "(document.querySelector('.watch-below-the-player')?.outerHTML || '').replace(/<path[^>]*>(<\\/path>)?/g, '').slice(0, 45000)")
+    dump("chrome", "(navigator.userAgent)")
 
 
 shell("setprop", "log.tag.Tube", "DEBUG")

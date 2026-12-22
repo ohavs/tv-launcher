@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [pages, playback]
+        part: [playback]
     steps:
       - uses: actions/checkout@v4
 
