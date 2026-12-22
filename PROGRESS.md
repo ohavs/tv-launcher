@@ -11,7 +11,8 @@
 - Built "Tube" (`com.ohav.tube`): separate Gradle project, workflow `youtube-phone.yml`, releases `yt-v1.0.N` with
   `--latest=false` (TV Home's updater reads `releases/latest`). Same signing secrets. TV app untouched.
 - Settings (SponsorBlock, "בדוק עדכונים") = long-press the app icon. Stops playing in the background, like the TV.
-- Open: sign-in and a full video with the user's account, only the user can check on the phone.
+- Released yt-v1.0.2. On the CI emulator a real video played (7 s in, `adPlacements` arrived and was emptied, no ad).
+- Open: sign-in and ads with the user's account — only the user can check, on the phone.
 
 ## Session before (2026-11-09, night) — stage 10 polish/perf
 - User: dropped parking/cars (P); keeps motion → camera jumps first ("useful"). Asked about phone alerts → advised an
