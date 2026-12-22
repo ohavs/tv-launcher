@@ -95,7 +95,10 @@ def check(name, ok, detail=""):
 
 
 def shot(name):
-    image = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
+    show(Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB"), name)
+
+
+def show(image, name):
     image.save(f"{OUT}/{name}.png")
     if os.environ.get("SHOTS") == "1":
         small = image.resize((360, image.height * 360 // image.width)) if image.height > image.width else image.resize((640, image.height * 640 // image.width))
@@ -215,7 +218,7 @@ def pages():
     open_link("https://m.youtube.com/")
     until("browse", lambda s: s["url"].endswith("m.youtube.com/"))
     time.sleep(3)
-    if tap_in_page("browse", ".mobile-topbar-header-content button[aria-label*=earch], header button[aria-label*=earch]"):
+    if tap_in_page("browse", ".topbar-button-search-button"):
         time.sleep(2)
         shell("input", "text", "lofi")
         time.sleep(3)
@@ -285,29 +288,47 @@ def playback():
     controls = lambda: evaluate("watch", """(() => { const p = document.querySelector('[class*=ytPlayerStoryboardHost]'); return {shown: !!document.querySelector('#player-control-overlay.fadein'),
       preview: !!p?.checkVisibility({opacityProperty: true, visibilityProperty: true}), t: document.querySelector('#movie_player video').currentTime, dur: document.querySelector('#movie_player video').duration}; })()""")
 
-    def show_controls():
-        for _ in range(4):
-            if controls()["shown"]:
-                return
-            tap(size[0] // 2, top + 60 * density)
-            time.sleep(0.8)
+    def hidden():
+        """Waits until the controls are off the video (they leave after 3 s), so that one tap brings them up."""
+        end = time.time() + 12
+        while controls()["shown"] and time.time() < end:
+            time.sleep(0.4)
 
-    show_controls()
-    shot("controls")
-    check("tapped the seek bar", tap_in_page("watch", ".ytPlayerProgressBarProgressBar", 0.7))
+    centre = f"input tap {size[0] // 2} {int(top + 60 * density)}"
+
+    def with_controls(then):
+        """One tap for the controls, then the next command while they are still up."""
+        hidden()
+        return shell(f"{centre}; sleep 0.6; {then}")
+
+    evaluate("watch", """(() => { window.__touched = []; const p = document.querySelector('#movie_player'), seek = p.seekTo;
+      p.seekTo = function (t) { window.__touched.push(['seekTo', Math.round(t), new Error().stack.split('\\n').slice(2, 4).join(' < ').slice(0, 200)]); return seek.apply(this, arguments); };
+      window.addEventListener('touchstart', (e) => window.__touched.push(['touch', String(e.target.className).slice(0, 40), !!document.querySelector('#player-control-overlay.fadein')]), true); return 1; })()""")
+    box = evaluate("watch", "(() => { const r = document.querySelector('.ytPlayerProgressBarProgressBar').getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()")
+    y = int(top + box[1] * density)
+    along = lambda part: int((box[0] + box[2] * part) * density)
+    with_controls("screencap -p /sdcard/controls.png")
+    adb("pull", "/sdcard/controls.png", f"{OUT}/controls-raw.png")
+    show(Image.open(f"{OUT}/controls-raw.png").convert("RGB"), "controls")
+
+    hidden()
+    before = controls()
+    tap(along(0.9), y)
+    time.sleep(1.2)
+    state = controls()
+    check("a tap on the hidden seek bar only brings up the controls", state["shown"] and state["t"] - before["t"] < 8, (before, state, evaluate("watch", "window.__touched.splice(0)")))
+    with_controls(f"input tap {along(0.7)} {y}")
     time.sleep(1.5)
     state = controls()
     check("a tap on the seek bar jumps there", abs(state["t"] / state["dur"] - 0.7) < 0.04, state)
+    print("  touches:", evaluate("watch", "window.__touched.splice(0)"))
     time.sleep(3.5)
     check("no preview stays over the video", not controls()["preview"], controls())
     shot("seeked")
-    show_controls()
-    box = evaluate("watch", "(() => { const r = document.querySelector('.ytPlayerProgressBarProgressBar').getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()")
-    y = str(int(top + box[1] * density))
-    shell("input", "swipe", str(int((box[0] + box[2] * 0.7) * density)), y, str(int((box[0] + box[2] * 0.2) * density)), y, "900")
+    with_controls(f"input swipe {along(0.7)} {y} {along(0.2)} {y} 900")
     time.sleep(1.5)
     state = controls()
-    check("dragging along the seek bar", state["t"] / state["dur"] < 0.5 and not state["preview"], state)
+    check("dragging along the seek bar", state["t"] / state["dur"] < 0.5 and not state["preview"], (state, evaluate("watch", "window.__touched.splice(0)")))
     advances("after seeking")
 
     # The mini player: where PlayerLayer.home() puts it.
@@ -315,10 +336,12 @@ def playback():
     gap, w = 12 * density, max(size[0] / 2, 196 * density)
     h = w * 9 / 16
     right, low = size[0] - gap - w / 2, bottom - bar - gap - h / 2
-    show_controls()
-    check("arrow in the corner of the video", tap_in_page("watch", ".tube-min"))
+    with_controls(f"input tap {int(24 * density)} {int(top + 24 * density)}")
     state = until("watch", lambda s: s["bare"], 5)
-    check("the arrow folds it into the mini player", state["bare"], state)
+    check("the arrow folds it into the mini player", state["bare"], (state, evaluate("watch", "window.__touched.splice(0)")))
+    if not state["bare"]:
+        shell("input", "swipe", str(size[0] // 2), str(size[1] // 6), str(size[0] // 2), str(size[1] * 3 // 4), "1500")
+        time.sleep(1)
     advances("mini player")
     shot("mini")
     print("mini video box", (evaluate("watch", STATE) or NOTHING)["video"]["box"], "window at", [right, low, w, h])
@@ -439,6 +462,9 @@ def next_video(playing):
 
 def app():
     """APK is this version built as 1.0.1, so the newest release on GitHub is an update for it."""
+    for command in ("getent hosts api.github.com github.com release-assets.githubusercontent.com", "cat /etc/hosts /etc/resolv.conf", "resolvectl dns"):  # TEMP
+        print("  runner:", command, subprocess.run(command, shell=True, capture_output=True, text=True).stdout)
+    print("  phone:", shell("ping -c1 -W2 api.github.com; ping -c1 -W2 github.com; getprop | grep dns"))
     version = lambda: int(re.search(r"versionCode=(\d+)", shell("dumpsys", "package", APP)).group(1))
     shell("cmd", "uimode", "night", "yes")
     open_link()

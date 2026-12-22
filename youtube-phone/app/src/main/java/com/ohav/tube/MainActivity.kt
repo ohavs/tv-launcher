@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var error: View
     private lateinit var errorTitle: TextView
     private lateinit var errorText: TextView
+    private lateinit var errorRetry: TextView
     /** The video whose page did not load; null when it was the browsed page. */
     private var failedVideo: String? = null
     private lateinit var prefs: Prefs
@@ -84,6 +85,8 @@ class MainActivity : ComponentActivity() {
     private var themeChanged = false
     private var signingIn = false
     private var coverJob: Job? = null
+    /** The video whose still covers the page. */
+    private var coveredId: String? = null
     private var fullscreen: FullscreenFrame? = null
     private var fullscreenDone: WebChromeClient.CustomViewCallback? = null
     private var fullscreenByRotation = false
@@ -164,10 +167,11 @@ class MainActivity : ComponentActivity() {
         }
         errorTitle = line(20f, R.color.text, bold = true, top = 16)
         errorText = line(14f, R.color.text_dim, bold = false, top = 8)
-        addView(pill(R.string.retry, filled = true) {
+        errorRetry = pill(R.string.retry, filled = true) {
             error.visibility = View.GONE
             failedVideo?.let(::openVideo) ?: browse.reload()
-        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(24) })
+        }
+        addView(errorRetry, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(24) })
     }
 
     // ---- the two pages ---------------------------------------------------------------------------
@@ -203,6 +207,7 @@ class MainActivity : ComponentActivity() {
 
     private fun coverUntilPlaying(id: String?) {
         coverJob?.cancel()
+        coveredId = id
         player.showCover(null)
         coverJob = lifecycleScope.launch {
             if (id != null) Thumbnails.load(id)?.let { player.showCover(it) }
@@ -254,7 +259,12 @@ class MainActivity : ComponentActivity() {
         val m = runCatching { JSONObject(data) }.getOrNull() ?: return
         when (m.optString("t")) {
             "ready" -> if (role == Role.WATCH) tellMode()
-            "video" -> if (role == Role.WATCH) loadSegments(m.optString("id"), reply)
+            "video" -> if (role == Role.WATCH) {
+                val id = m.optString("id")
+                // Moving to another video inside the page: the site goes blank for a moment, the app shows the next still.
+                if (id != coveredId && Links.isVideoId(id)) coverUntilPlaying(id)
+                loadSegments(id, reply)
+            }
             "skipped" -> if (role == Role.WATCH && !isInPictureInPictureMode) {
                 val from = (m.optDouble("from", 0.0) * 1000).toLong()
                 val above = if (player.mode == PlayerLayer.Mode.MINI) player.barHeight else 0
@@ -309,7 +319,7 @@ class MainActivity : ComponentActivity() {
     private fun onPlayback(state: NowPlaying) {
         if (player.mode == PlayerLayer.Mode.HIDDEN) return
         now = state
-        if (state.playing) uncover()
+        if (state.playing && (coveredId == null || state.id == coveredId)) uncover()
         player.show(state)
         watch?.keepAlive = true // also while paused: play may be pressed from the notification
         Playback.update(this, state)
@@ -594,6 +604,7 @@ class MainActivity : ComponentActivity() {
             val offline = e.errorCode in OFFLINE
             errorTitle.setText(if (offline) R.string.offline else R.string.load_failed)
             errorText.setText(if (offline) R.string.offline_more else R.string.load_failed_more)
+            errorRetry.setText(R.string.retry) // this screen outlives a change of language
             error.visibility = View.VISIBLE
         }
 

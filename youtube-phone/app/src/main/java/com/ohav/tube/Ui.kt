@@ -1,7 +1,6 @@
 package com.ohav.tube
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
@@ -17,9 +16,12 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlin.math.abs
 
@@ -78,7 +80,7 @@ class Row(context: Context, icon: Int, title: CharSequence, summary: CharSequenc
 }
 
 /** A panel that slides up from the bottom, as the app's menus do. Dragging it down or tapping beside it closes it. */
-class Sheet(activity: Activity, title: CharSequence?) : Dialog(activity, R.style.Sheet) {
+class Sheet(activity: ComponentActivity, title: CharSequence?) : Dialog(activity, R.style.Sheet) {
     val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
     init {
@@ -100,6 +102,10 @@ class Sheet(activity: Activity, title: CharSequence?) : Dialog(activity, R.style
         space.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         space.setOnClickListener { cancel() }
         setContentView(space, ViewGroup.LayoutParams(-1, -1))
+        // The screen is re-created when dark mode or the language changes; the panel goes with it.
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) = dismiss()
+        })
         window?.let {
             it.setLayout(-1, -1)
             WindowCompat.setDecorFitsSystemWindows(it, false)
@@ -141,7 +147,7 @@ class Sheet(activity: Activity, title: CharSequence?) : Dialog(activity, R.style
 
     companion object {
         /** One of a few options, with a tick beside the current one. */
-        fun choose(activity: Activity, title: Int, options: List<Int>, current: Int, onPick: (Int) -> Unit) {
+        fun choose(activity: ComponentActivity, title: Int, options: List<Int>, current: Int, onPick: (Int) -> Unit) {
             val sheet = Sheet(activity, activity.getString(title))
             options.forEachIndexed { i, option ->
                 sheet.content.addView(Row(activity, if (i == current) R.drawable.ic_check else R.drawable.ic_blank, activity.getString(option)) {
