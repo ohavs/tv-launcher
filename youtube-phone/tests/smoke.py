@@ -478,7 +478,10 @@ def playback():
 
 
 def next_video(playing):
-    evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
+    for _ in range(4):  # a page that has just loaded doesn't know yet what comes next
+        shell("cmd", "media_session", "dispatch", "next")
+        if "dQw4w9WgXcQ" not in until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"], 6)["url"]:
+            break
     state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 25)
     shot("next")
     if not playing(state):
