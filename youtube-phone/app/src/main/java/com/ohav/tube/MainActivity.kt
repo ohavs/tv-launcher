@@ -78,8 +78,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     private val pages = HashMap<Role, JavaScriptReplyProxy>()
     private var now: NowPlaying? = null
-    /** The video asked for, until the page reports it. */
+    /** When [now] was reported: the page speaks up only when something changes. */
+    private var nowAt = 0L
+    /** The video asked for, until the page plays it from the asked place (it reports 0 just before jumping there). */
     private var opening: String? = null
+    private var openedAt = 0L
     private var pageScrolls = false
     private var browsePlaying = false
     /** Paused by pushing the small window off the side. */
@@ -203,6 +206,7 @@ class MainActivity : ComponentActivity() {
         now = null
         pausedAside = false
         opening = url
+        openedAt = SystemClock.elapsedRealtime()
         coverUntilPlaying(id)
         page.loadUrl(url)
         player.expand()
@@ -323,6 +327,12 @@ class MainActivity : ComponentActivity() {
     private fun onPlayback(state: NowPlaying) {
         if (player.mode == PlayerLayer.Mode.HIDDEN) return
         now = state
+        nowAt = SystemClock.elapsedRealtime()
+        opening?.let {
+            val asked = Uri.parse(it)
+            val start = asked.getQueryParameter("t")?.removeSuffix("s")?.toLongOrNull() ?: 0
+            if (state.id != asked.getQueryParameter("v") || state.positionMs >= (start - 2) * 1000 || nowAt - openedAt > START_LIMIT_MS) opening = null
+        }
         if (state.playing && (coveredId == null || state.id == coveredId)) uncover()
         player.show(state)
         watch?.keepAlive = true // also while paused: play may be pressed from the notification
@@ -489,7 +499,10 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_URL, browse.url?.takeIf { Links.staysInside(Uri.parse(it)) })
-        val video = now?.let { Links.watch(it.id, it.positionMs / 1000) } ?: opening ?: return
+        val video = opening ?: now?.let {
+            val since = if (it.playing) ((SystemClock.elapsedRealtime() - nowAt) * it.rate).toLong() else 0
+            Links.watch(it.id, (it.positionMs + since) / 1000)
+        } ?: return
         outState.putString(STATE_VIDEO, video)
         outState.putBoolean(STATE_MINI, player.mode == PlayerLayer.Mode.MINI)
     }
@@ -644,6 +657,7 @@ class MainActivity : ComponentActivity() {
         private var sameProcess = false
         private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
         private const val COVER_LIMIT_MS = 8000L
+        private const val START_LIMIT_MS = 15_000L
         private val OFFLINE = setOf(WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO, WebViewClient.ERROR_PROXY_AUTHENTICATION)
         private val ORIGINS = setOf("https://m.youtube.com", "https://www.youtube.com")
 

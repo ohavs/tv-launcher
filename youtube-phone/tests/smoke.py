@@ -203,15 +203,20 @@ def pages():
         if evaluate("browse", "document.querySelectorAll('.ytSpecTouchFeedbackShapeFill').length") > 5:
             break
         time.sleep(1)
-    evaluate("browse", """(() => { window.__lit = [0, 0, 0]; const seen = (n) => { const r = n.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 200; };
+    # Resting on a card darkens it, as in the app; once the page moves nothing may stay lit, and never a frame.
+    evaluate("browse", """(() => { window.__lit = [0, 0, 0, []]; const seen = (n) => { const r = n.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 200; };
       const look = () => { window.__lit[0]++; for (const n of document.querySelectorAll('.ytSpecTouchFeedbackShapeFill, .ytSpecTouchFeedbackShapeStroke')) {
-        if (!seen(n)) continue; window.__lit[1]++; const c = getComputedStyle(n); if (c.display !== 'none' && c.opacity > 0.01) window.__lit[2]++; } requestAnimationFrame(look); }; look(); return 1; })()""")
+        if (!seen(n)) continue; window.__lit[1]++; const c = getComputedStyle(n);
+        if (c.display === 'none' || c.opacity <= 0.01) continue;
+        const moving = document.documentElement.classList.contains('tube-scrolling'), frame = n.className.includes('Stroke');
+        window.__lit[3].push([frame ? 'frame' : 'fill', c.opacity, moving]); if (frame || moving) window.__lit[2]++; } requestAnimationFrame(look); }; look(); return 1; })()""")
     size, _, _, _ = screen()
     for _ in range(3):
         shell("input", "swipe", str(size[0] // 2), str(size[1] * 7 // 10), str(size[0] // 2), str(size[1] * 4 // 10), "300")
         time.sleep(0.7)
-    lit = evaluate("browse", "window.__lit") or [0, 0, 0]
-    check("scrolling lights up no card", lit[1] > 0 and lit[2] == 0, f"frames, cards looked at, lit: {lit}")
+    lit = evaluate("browse", "window.__lit") or [0, 0, 0, []]
+    print("  frames, cards looked at, lit while moving, all lit:", lit)
+    check("scrolling lights up no card", lit[1] > 0 and lit[2] == 0)
     shot("scrolled")
 
     # Searching by hand, and back with the arrow.
