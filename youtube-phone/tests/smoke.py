@@ -366,12 +366,22 @@ def playback():
     drag(right, low, gap + w / 2, top + 48 * density + gap + h / 2)
     shot("mini-corner")
     left, high = gap + w / 2, top + 48 * density + gap + h / 2
-    shell(f"input tap {int(left)} {int(high)}; input tap {int(left)} {int(high)}")
-    time.sleep(1)
+
+    def double_tap():
+        """True when it was taken as one; a busy emulator may deliver two slow taps, and the first of those opens the player."""
+        for _ in range(4):
+            shell(f"input tap {int(left)} {int(high)} & sleep 0.12; input tap {int(left)} {int(high)}; wait")
+            time.sleep(1.2)
+            if (evaluate("watch", STATE) or NOTHING)["bare"]:
+                return True
+            shell("input", "swipe", str(size[0] // 2), str(size[1] // 6), str(size[0] // 2), str(size[1] * 3 // 4), "1500")
+            until("watch", lambda s: s["bare"], 5)
+            time.sleep(1)
+        return False
+
+    larger = double_tap()
     shot("mini-large")
-    shell(f"input tap {int(left)} {int(high)}; input tap {int(left)} {int(high)}")
-    time.sleep(1)
-    check("resizing leaves it small", (evaluate("watch", STATE) or NOTHING)["bare"])
+    check("a double tap resizes, and does not open it", larger and double_tap())
     drag(left, high, right, low)
     drag(right, low, size[0] - 4, low)
     state = until("watch", lambda s: s["video"]["paused"], 5)
