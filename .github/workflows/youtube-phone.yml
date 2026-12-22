@@ -2,10 +2,9 @@ name: Build & Release YouTube phone app
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/tube*']
     paths:
       - 'youtube-phone/**'
-      - '!youtube-phone/tests/**'
       - '.github/workflows/youtube-phone.yml'
   workflow_dispatch:
 
@@ -52,7 +51,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
-          image="system-images;android-34;google_apis;x86_64"
+          image="system-images;android-36;google_apis;x86_64"
           (yes || true) | "$sdk/sdkmanager" emulator platform-tools "$image" > /dev/null
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" && mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_7
@@ -60,7 +59,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           pip install -q websocket-client
-          mkdir -p smoke && python tests/smoke.py tube.apk smoke
+          mkdir -p smoke && python tests/probe.py
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -71,6 +70,7 @@ jobs:
 
       # --latest=false: TV Home's updater reads releases/latest, which must stay a TV release.
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
