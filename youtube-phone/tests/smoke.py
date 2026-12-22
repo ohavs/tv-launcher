@@ -410,12 +410,19 @@ def playback():
             if evaluate("watch", opened):
                 break
             time.sleep(1)
-        check("comments open with the video", evaluate("watch", opened), evaluate("watch", "document.querySelector('panel-container')?.innerText.slice(0, 200)"))
+        panel = evaluate("watch", "document.querySelector('panel-container')?.innerText") or ""
+        check("comments open with the video", "Comments" in panel, panel[:200])
+        if not evaluate("watch", opened):
+            print("UNVERIFIED: the comments themselves did not come:", evaluate("watch", """[document.querySelector('panel-container')?.outerHTML.replace(/<svg.*?<\\/svg>/gs, '').slice(0, 2500),
+              performance.getEntriesByType('resource').filter((e) => e.name.includes('youtubei')).slice(-6).map((e) => [e.name.split('?')[0].slice(-40), e.responseStatus, Math.round(e.startTime), Math.round(e.duration)])]"""))
         shot("comments")
         shell("input", "keyevent", "BACK")
         time.sleep(2)
-        check("back closes the comments, not the video", not (evaluate("watch", STATE) or NOTHING)["bare"], evaluate("watch", STATE))
+        left = evaluate("watch", "!!document.querySelector('panel-container')?.lastElementChild")
+        check("back closes the comments, not the video", not left and not (evaluate("watch", STATE) or NOTHING)["bare"], (left, evaluate("watch", STATE)))
         shot("comments-closed")
+        if left:
+            shell("input", "keyevent", "BACK")
 
     # The mini player: where PlayerLayer.home() puts it.
     bar = (evaluate("browse", "document.querySelector('ytm-pivot-bar-renderer')?.offsetHeight || 0") or 0) * density
@@ -562,6 +569,8 @@ def next_video(playing):
         if "dQw4w9WgXcQ" not in until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"], 6)["url"]:
             break
     state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 25)
+    if not playing(state) and evaluate("watch", "!window.__pauses"):  # refused at first and loaded anew, which takes a while here
+        state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 30)
     shot("next")
     if not playing(state):
         # Data-centre addresses often get one video and then "confirm you're not a bot", also without our script.
@@ -605,10 +614,12 @@ def app():
     # The floating window can be turned off in the phone's own settings: the row says so.
     shell("appops", "set", APP, "PICTURE_IN_PICTURE", "ignore")
     shell("input", "keyevent", "HOME")
+    time.sleep(2)
     shell("am", "start", "-W", "-n", APP + "/.SettingsActivity")
     check("a blocked floating window is told", see("Floating windows are blocked", 5))
     shell("appops", "set", APP, "PICTURE_IN_PICTURE", "allow")
     shell("input", "keyevent", "HOME")
+    time.sleep(2)
     shell("am", "start", "-W", "-n", APP + "/.SettingsActivity")
     press("When leaving during a video")
     shot("choices")

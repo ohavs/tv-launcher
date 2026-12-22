@@ -259,6 +259,7 @@
     .tube-tabs button:active::before { background: var(--tube-glass); }
     html.tube-topic yt-page-header-renderer, html.tube-topic yt-page-header-portal, html.tube-topic .single-column-browse-results-tab-bar, html.tube-topic ytm-carousel-header-renderer { display: none !important; }
     html.tube-topic ytm-shelf-renderer { border: 0 !important; }
+    .tube-logo + c3-icon { display: none !important; }
     .tube-bell { display: none; position: relative; width: 48px; height: 48px; padding: 12px; border: 0; background: none; color: inherit; }
     html.tube-tabbed .tube-bell { display: block; }
     .tube-bell span { position: absolute; top: 7px; inset-inline-end: 6px; min-width: 16px; height: 16px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; background: #e1002d; color: #fff; font: 500 10px/16px Roboto, Arial, sans-serif; }
@@ -676,7 +677,7 @@
     const parts = row ? [...row.querySelectorAll(':scope > .ytAttributedStringHost')] : [];
     const after = parts.find((e) => /like|לייק/i.test(e.getAttribute('aria-label') || e.textContent)) || parts[0];
     if (!after) return;
-    const number = new Intl.NumberFormat(html().lang || 'en', { notation: 'compact', maximumFractionDigits: 1 }).format(now);
+    const number = new Intl.NumberFormat(html().lang || 'en', { notation: 'compact' }).format(now);
     const text = hebrew() ? `${number} דיסלייקים` : `${number} dislikes`;
     if (old && old.textContent === text && old.previousElementSibling === after) return;
     old?.remove();
@@ -684,7 +685,21 @@
     after.after(' ', mine);
   };
 
-  let dress = watching ? showDislikes : tidy;
+  // Comments and the description open as a panel that the browser's history knows nothing of: "back" has to close it.
+  let panel = false;
+  const PANEL = 'panel-container';
+  const watchPanel = () => {
+    const now = !!document.querySelector(PANEL)?.lastElementChild;
+    if (now !== panel) { panel = now; post({ t: 'panel', open: now }); }
+  };
+  commands.closePanel = () => {
+    const last = document.querySelector(PANEL)?.lastElementChild;
+    const button = last?.querySelector('.close-button button, button.close-button, .close-button, [aria-label="Close"], [aria-label="סגירה"]')
+      || [...(last?.querySelectorAll('.engagement-panel-section-list-header button') || [])].pop();
+    button?.click();
+  };
+
+  let dress = () => { tidy(); showDislikes(); watchPanel(); };
   let dressing = false;
   const observeLook = () => new MutationObserver(() => {
     if (dressing) return;
@@ -867,7 +882,21 @@
       if (bell.lastChild.textContent !== count) bell.lastChild.textContent = count;
     };
 
-    dress = () => { tidy(); showTabs(); showCards(); showBell(); };
+    // On a channel's page the site shows the logo without its name; the tabs are not channels.
+    const showLogo = () => {
+      const logo = document.querySelector('ytm-home-logo c3-icon:not(.tube-logo)');
+      const mine = document.querySelector('.tube-logo');
+      const topic = document.documentElement.classList.contains('tube-topic');
+      if (location.pathname === '/' && logo?.querySelector('svg')) wordmark = logo;
+      if (!topic || !wordmark || !logo) { mine?.remove(); return; }
+      if (mine) return;
+      const copy = wordmark.cloneNode(true);
+      copy.classList.add('tube-logo');
+      logo.before(copy);
+    };
+    let wordmark = null;
+
+    dress = () => { tidy(); showTabs(); showCards(); showBell(); showLogo(); watchPanel(); };
 
     const TABS = /^\/($|shorts\b|feed\/(subscriptions|library|you)\b)/;
     const showBack = () => { document.documentElement.classList.toggle('tube-sub', !TABS.test(location.pathname) && !tabNow()); showTabs(); };

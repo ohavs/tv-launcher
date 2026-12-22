@@ -91,6 +91,8 @@ class MainActivity : ComponentActivity() {
     private var browseVideo: Rational? = null
     /** Whose video the picture-in-picture window shows. */
     private var pipOf: Role? = null
+    /** Pages with a panel (comments, description) open over them: back closes that first. */
+    private val panels = HashSet<Role>()
     /** The video whose comments were asked for along with it. */
     private var commentsFor: String? = null
     private val scripts = HashMap<Role, ScriptHandler>()
@@ -165,7 +167,9 @@ class MainActivity : ComponentActivity() {
                 val page = watch
                 when {
                     fullscreen != null -> leaveFullscreen()
+                    player.mode == PlayerLayer.Mode.FULL && closePanel(Role.WATCH) -> Unit
                     player.mode == PlayerLayer.Mode.FULL -> if (page != null && page.canGoBack()) page.goBack() else player.minimize()
+                    closePanel(Role.BROWSE) -> Unit
                     browse.canGoBack() -> browse.goBack()
                     // The system opens the small window by itself only for the home gesture.
                     pipFor() == null || !runCatching { enterPictureInPictureMode(pipParams()) }.getOrDefault(false) -> moveTaskToBack(true)
@@ -299,7 +303,8 @@ class MainActivity : ComponentActivity() {
         pages[role] = reply
         val m = runCatching { JSONObject(data) }.getOrNull() ?: return
         when (m.optString("t")) {
-            "ready" -> if (role == Role.WATCH) tellMode()
+            "ready" -> { panels.remove(role); if (role == Role.WATCH) tellMode() }
+            "panel" -> if (m.optBoolean("open")) panels.add(role) else panels.remove(role)
             "video" -> if (role == Role.WATCH) {
                 val id = m.optString("id")
                 // Moving to another video inside the page: the site goes blank for a moment, the app shows the next still.
@@ -386,6 +391,13 @@ class MainActivity : ComponentActivity() {
             "signin" -> Snack.show(root, above, R.string.sign_in_first, R.string.sign_in) { go("you") }
             else -> Snack.show(root, above, R.string.action_failed)
         }
+    }
+
+    /** Once per panel: should the page not manage to close it, the next back does what it always does. */
+    private fun closePanel(role: Role): Boolean {
+        if (!panels.remove(role)) return false
+        send(role, JSONObject().put("t", "do").put("c", "closePanel"))
+        return true
     }
 
     private fun showComments(id: String?) {

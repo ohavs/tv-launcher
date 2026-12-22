@@ -53,7 +53,9 @@
 - Background: `PlaybackService` (mediaPlayback FGS + MediaSession + wake lock); `PlayerWebView` never learns that its window
   is hidden; the page sees `visibilityState` = visible and gets timer-driven animation frames while away (the site needs
   them to move to the next video). `navigator.mediaSession` does not exist in WebView, so titles come from `getVideoData()`.
-- Picture-in-picture: `setAutoEnterEnabled` (Android 12+), `onUserLeaveHint` before. Closing it with X = pause.
+- Picture-in-picture: `setAutoEnterEnabled` (Android 12+), `onUserLeaveHint` before, explicitly on back. Closing it with X = pause.
+  `pipFor()` says whose video: the player's, or a Short with sound in `browse` (`PullLayout` scales the page to the Short's box).
+  Screens the app opens itself carry `FLAG_ACTIVITY_NO_USER_ACTION`. Blocked in the phone's settings = app-op `PICTURE_IN_PICTURE`.
 - The player page is never resized for mini/PiP, only scaled and clipped (`PlayerLayer.place`, `FullscreenFrame`): a small
   viewport made the site rearrange and stop the video.
 - Rotation → fullscreen: `requestFullscreen` without a tap is allowed only inside the `screen.orientation` change event. When the
@@ -70,7 +72,21 @@
   a mouse, so tapping the bar is ours (`seekTo`); dragging it is the site's. Scroll start = `pointercancel` → `tube-scrolling`.
 - `load` of `<link>/<style>` is seen by capture listeners on `document`, never on `window`.
 - Site controls are on screen exactly while `#player-control-overlay` has `fadein` (~3 s).
-- App messages (page → app): `ready, video, skipped{from}, state, open, route{bar,pull}, back, mini, settings, share, voice, touch`.
+- App messages (page → app): `ready, video, skipped{from,category}, state, open{url,comments}, route{bar,pull}, back, mini, settings, share,
+  voice, touch, more, create, inbox{items}, notice{what,id}`; app → page: `segments, dislikes, settings, bare, away, do{c}`.
+- **New look (Nov 2026 app design)**, all in `tube.js`: `tube-tabbed` = pages with the tabs row, `tube-home` = card layout, `tube-topic` =
+  Music/Live/Podcasts (the site's channel header hidden), `tube-up` = header and tabs scrolled away. Cards are the site's own
+  (`ytm-video-with-context-renderer` or `yt-lockup-view-model`), rearranged by CSS grid + `display: contents`; only `.tube-acts` is ours.
+- **Moving without a reload:** the bottom bar comes from the `guide` answer (`pivotBarRenderer`) → `takeBars` adds hidden items for every
+  place (`PLACES`), and `go(name)` clicks them. They only navigate: other commands in such an item do nothing.
+- **Like / save from a card:** the microphone button's `serviceEndpoint` (topbar data) is a live object: swap its command and click it, and the
+  site sends `like/like`, `browse/edit_playlist` itself, with its own sign-in. The page's `fetch` is wrapped only to learn if it worked.
+  Without that button: the same request with the headers of the site's last own request (`youtube()`; also bell and account picture).
+- The mobile site has no notifications page: bell = `notification/get_unseen_count` + `get_notification_menu`, hidden if refused.
+- "Watch in YouTube app" pop-up over Shorts = `showDialogCommand … bkaEnforcementMessageViewModel` in the answer → stripped like an ad.
+- Signed-in pages can't be seen from the cloud: fake `ytcfg` `LOGGED_IN`/`ID_TOKEN` and put real cards from search/channels into Home's data.
+- Dislikes: `returnyoutubedislikeapi.com/votes?videoId=` (gets the video id in the clear; SponsorBlock only a hash prefix).
+- Settings the page follows (`Prefs.forPage`) are written into the script (`'__SETTINGS__'`) and sent live when coming back from the settings.
 - Own UI (`Ui.kt`): `Row`, `pill`, `Sheet` (bottom panel), `Snack`, `PullLayout`; colours in `values/themes.xml` + `values-night`.
   The gear on the You tab opens `SettingsActivity`; the site's own settings are a row there (`MainActivity.ACTION_PAGE`).
 - Mini player = floating window (`PlayerLayer.home()` decides its place): corners, double tap/pinch = size, off a side = pause + tab.

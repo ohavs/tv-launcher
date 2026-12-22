@@ -279,11 +279,15 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   const below = await open('watch', 'https://m.youtube.com/watch?v=aaaaaaaaaaa', undefined, { body: under });
   await tell(below, { t: 'dislikes', id: 'bbbbbbbbbbb', count: 5 });
   await tell(below, { t: 'dislikes', id: 'aaaaaaaaaaa', count: 612345 });
-  assert.equal(await below.evaluate(() => document.querySelector('.ytVideoSubtitleViewModelSubtitleContent').textContent), '@chan 19M likes 612.3K dislikes 1.8B views');
+  assert.equal(await below.evaluate(() => document.querySelector('.ytVideoSubtitleViewModelSubtitleContent').textContent), '@chan 19M likes 612K dislikes 1.8B views');
   await tell(below, { t: 'do', c: 'comments' });
   await below.evaluate(() => { const e = document.createElement('comments-entry-point-teaser-view-model'); e.textContent = 'c'; e.addEventListener('click', () => { window.openedComments = (window.openedComments || 0) + 1; }); document.body.append(e); });
   await below.waitForTimeout(900);
   assert.equal(await below.evaluate(() => window.openedComments), 1);
+  await below.evaluate(() => { const p = document.createElement('panel-container'), e = document.createElement('div'), x = document.createElement('button'); x.className = 'close-button'; x.addEventListener('click', () => e.remove()); e.append(x); p.append(e); document.body.append(p); });
+  await below.waitForFunction(() => window.sent.includes('{"t":"panel","open":true}'));
+  await tell(below, { t: 'do', c: 'closePanel' });
+  await below.waitForFunction(() => window.sent.includes('{"t":"panel","open":false}'));
 
   assert.deepEqual(errors, []);
   await browser.close();

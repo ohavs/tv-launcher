@@ -6,7 +6,17 @@
 - L4 confirmed by user (2026-11-07): signed in, no ads in the account.
 - TV is set to: layout **Clock**, font Oswald, **our screensaver after 1 min**, photo every 1 min, cameras primary = channel 2.
 
-## Last session (2026-12-22, evening) — Tube: touch and the app's look
+## Last session (2026-12-22, night) — Tube: YouTube's new design + features
+- User: no ads, works well → "exactly like YouTube's new design" and more features. Chosen: the official Nov 2026 look; dislikes + more
+  skips; floating window whenever something plays; hide Shorts with two separate switches (tab / among the videos); ideas, "think big".
+- Done: tabs row (Home, Subs, Music, Live, Podcasts, More), icons-only bottom bar with +, Home cards with like / comments / save,
+  round duration badges, ▷ counts, bell with a native list, account picture on You. Settings: Shorts ×2, kinds of skips, dislikes.
+- Floating window: also for Shorts, also on back; the settings row says when the phone blocks it.
+- Default skips: sponsor, self-promotion, reminders, intro, outro, non-music; off: previews, tangents.
+- Not selected by the user: playback gestures, notifications about new videos. Advised against: downloads, casting.
+- Only the user can check (needs the account): cards on the real Home, like/save from a card, bell, account picture, Subs tab.
+
+## Session before (2026-12-22, evening) — Tube: touch and the app's look
 - User (from the phone): tapping the seek bar left a preview stuck and didn't seek; grey frames around cards while scrolling;
   no ads so far ("ללא פרסומות") → make everything look exactly like the app, touch instead of mouse, incl. settings and updates.
 - Cause: the browser's emulated mouse after each tap (reproduced on the emulator). Fixed in `tube.js`; tapping the bar now seeks.
@@ -15,7 +25,6 @@
   (asks for the install permission and goes on by itself), "no connection" screen, "sponsor skipped · undo" notice.
 - Sideways = fullscreen also when the player wasn't ready yet or the video was opened with the phone on its side.
 - The gear on the You tab opens our settings; the site's own are the row "הגדרות YouTube" there.
-- Decision: bottom bar stays the site's (Home / Shorts / Subscriptions / You; no "+").
 - CI now has a third emulator (`app`): a real update from 1.0.1 to the newest release.
 - Released **yt-v1.0.22** (CI #22, all checks green; same signing key; TV Home's `releases/latest` still v1.0.20). Installed
   version on the user's phone shows the old update dialog once; from 1.0.22 on, the new panel.
