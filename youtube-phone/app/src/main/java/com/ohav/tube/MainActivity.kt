@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     private val pages = HashMap<Role, JavaScriptReplyProxy>()
     private var now: NowPlaying? = null
+    /** The video asked for, until the page reports it. */
+    private var opening: String? = null
     private var pageScrolls = false
     private var browsePlaying = false
     private var night = 0
@@ -169,6 +171,8 @@ class MainActivity : ComponentActivity() {
         }
         page.onResume()
         page.forgetHistory = true
+        now = null
+        opening = url
         coverUntilPlaying(id)
         page.loadUrl(url)
         player.expand()
@@ -321,6 +325,7 @@ class MainActivity : ComponentActivity() {
         control("pause", 0)
         player.hide()
         now = null
+        opening = null
         Playback.stop()
         keepScreenOn()
         watch?.apply { keepAlive = false; loadUrl("about:blank") }
@@ -418,8 +423,8 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_URL, browse.url?.takeIf { Links.staysInside(Uri.parse(it)) })
-        val state = now ?: return
-        outState.putString(STATE_VIDEO, Links.watch(state.id, state.positionMs / 1000))
+        val video = now?.let { Links.watch(it.id, it.positionMs / 1000) } ?: opening ?: return
+        outState.putString(STATE_VIDEO, video)
         outState.putBoolean(STATE_MINI, player.mode == PlayerLayer.Mode.MINI)
     }
 

@@ -30,6 +30,8 @@ STATE = """({url: location.href.slice(0, 120), title: document.title, bridge: !!
   adShowing: !!document.querySelector('.ad-showing'), fullscreen: !!document.fullscreenElement,
   video: (() => { const v = document.querySelector('#movie_player video'); return v ? {t: v.currentTime, paused: v.paused, muted: v.muted,
     box: Object.values(v.getBoundingClientRect().toJSON()).slice(0, 4).map(Math.round)} : null; })(), view: [innerWidth, innerHeight]})"""
+NOTHING = {"url": "", "title": "", "bridge": False, "bare": False, "player": None, "adShowing": False, "fullscreen": False,
+           "video": {"t": 0, "paused": True, "muted": True, "box": [0, 0, 0, 0]}, "view": [0, 0]}  # no such page
 problems = []
 
 
@@ -81,7 +83,7 @@ def until(role, ok, seconds=40):
         except Exception as e:  # page or DevTools socket not up yet
             print("  ..", type(e).__name__, str(e)[:80])
         time.sleep(1)
-    return state
+    return state or NOTHING
 
 
 def check(name, ok, detail=""):
@@ -138,7 +140,7 @@ def pages():
         open_link(url)
         path = url.split(".com")[1].split("?")[0] if url else "/"
         state = until("browse", lambda s: path in s["url"] and s["title"])
-        check(f"{name}: page and script", bool(state) and state["bridge"] and path in state["url"], state)
+        check(f"{name}: page and script", state["bridge"] and path in state["url"], state)
         no_ads(name, state)
         time.sleep(8)
         shot(name)
@@ -159,7 +161,7 @@ def pages():
         time.sleep(1)
     evaluate("browse", "(document.querySelector('a[href^=\"/watch\"]')?.click(), 1)")
     state = until("watch", lambda s: "/watch" in s["url"], 20)
-    check("a tapped video opens in the player layer", bool(state), state)
+    check("a tapped video opens in the player layer", "/watch" in state["url"], state)
     no_ads("tapped video", state)
     check("the results stay underneath", "/results" in (evaluate("browse", "location.href") or ""))
 
@@ -173,12 +175,12 @@ def playback():
     state = until("watch", playing, 60)
     print(f"first seconds of video after {time.time() - started:.1f}s", json.dumps(state, ensure_ascii=False))
     no_ads("watch", state)
-    if not state or not playing(state):
+    if not playing(state):
         shot("no-video")
         urls = [p["url"][:150] for p in devtools() if p["type"] == "page"]
-        print("  pages:", urls, "status:", state and state["player"])
+        print("  pages:", urls, "status:", state["player"])
         print("  relaunches:", [l[-200:] for l in adb("logcat", "-b", "events", "-d").splitlines() if "relaunch" in l and APP in l])
-        if any("google.com/sorry" in u for u in urls) or (state and state["player"] and state["player"]["status"] != "OK"):
+        if any("google.com/sorry" in u for u in urls) or (state["player"] and state["player"]["status"] != "OK"):
             print("UNVERIFIED: YouTube did not serve the video here, playback was not checked")
         else:
             check("video plays", False, state)
@@ -190,9 +192,9 @@ def playback():
     trace_pauses()
 
     def advances(name, seconds=4):
-        a = evaluate("watch", STATE)["video"]
+        a = (evaluate("watch", STATE) or NOTHING)["video"]
         time.sleep(seconds)
-        b = evaluate("watch", STATE)["video"]
+        b = (evaluate("watch", STATE) or NOTHING)["video"]
         ok = b["t"] - a["t"] > seconds * 0.5 and not b["paused"]
         check(f"{name}: keeps playing", ok, (a, b))
         if not ok:
@@ -207,7 +209,7 @@ def playback():
     check("dragged down to the mini player", state["bare"], state)
     advances("mini player")
     shot("mini")
-    print("mini video box", evaluate("watch", STATE)["video"]["box"], evaluate("watch", STATE)["view"])
+    print("mini video box", (evaluate("watch", STATE) or NOTHING)["video"]["box"])
     bar = evaluate("browse", "document.querySelector('ytm-pivot-bar-renderer')?.offsetHeight || 0") or 0
     density = int(re.findall(r"\d+", shell("wm", "density"))[0]) / 160
     window = re.search(r"mAppBounds=Rect\(\d+, \d+ - \d+, (\d+)\)", shell("dumpsys", "window"))
@@ -224,7 +226,7 @@ def playback():
     shell("settings", "put", "system", "font_scale", "1.0")
     time.sleep(3)
     state = until("watch", lambda s: playing(s) and s["video"]["t"] >= at - 3, 40)
-    check("a re-created screen carries on with the video", bool(state) and playing(state) and state["video"]["t"] >= at - 3, (at, state))
+    check("a re-created screen carries on with the video", playing(state) and state["video"]["t"] >= at - 3, (at, state))
     trace_pauses()
     shell("settings", "put", "system", "user_rotation", "1")
     state = until("watch", lambda s: s["fullscreen"], 6)
@@ -253,7 +255,7 @@ def playback():
     check("leaving the app opens the floating window", pinned)
     advances("floating window")
     shot("pip")
-    print("pip video box", evaluate("watch", STATE)["video"]["box"], evaluate("watch", STATE)["view"])
+    print("pip video box", (evaluate("watch", STATE) or NOTHING)["video"]["box"])
     open_link()
     state = until("watch", lambda s: not s["bare"], 6)
     check("back from the floating window", not state["bare"], state)
@@ -272,7 +274,7 @@ def playback():
     print("next video, as shipped:", ask_player("P-Xmh4bw8lI", True), "| without the flag:", ask_player("P-Xmh4bw8lI", False))
     evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
     state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 25)
-    check("next video plays", state and "dQw4w9WgXcQ" not in state["url"] and not state["video"]["paused"], state)
+    check("next video plays", "dQw4w9WgXcQ" not in state["url"] and not state["video"]["paused"], state)
     print("  answer:", evaluate("watch", """(() => { const s = document.querySelector('#movie_player').getPlayerResponse?.()?.playabilityStatus;
       return s && [s.status, s.reason, JSON.stringify(s.errorScreen || '').slice(0, 300)]; })()"""), "pauses:", evaluate("watch", "window.__pauses"))
     check("next video has sound", not state["video"]["muted"])

@@ -8,5 +8,4 @@
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
     </style>
-    <style name="Theme.Tube.Settings" parent="android:Theme.Material" />
 </resources>
