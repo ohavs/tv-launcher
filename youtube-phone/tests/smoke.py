@@ -336,6 +336,15 @@ def playback():
     check("dragging along the seek bar", state["t"] / state["dur"] < 0.5 and not state["preview"], (state, evaluate("watch", "window.__touched.splice(0)")))
     advances("after seeking")
 
+    # The notice about a skipped sponsor, as the page sends it after skipping; its button goes back to where that began.
+    evaluate("watch", "(TubeBridge.postMessage(JSON.stringify({t: 'skipped', from: 5})), 1)")
+    time.sleep(0.8)
+    shot("notice")
+    tap(size[0] - 40 * density, bottom - 36 * density)
+    time.sleep(1.5)
+    state = controls()
+    check("undo returns to the skipped part", 4 < state["t"] < 12, state)
+
     # The mini player: where PlayerLayer.home() puts it.
     bar = (evaluate("browse", "document.querySelector('ytm-pivot-bar-renderer')?.offsetHeight || 0") or 0) * density
     gap, w = 12 * density, max(size[0] / 2, 196 * density)
@@ -581,6 +590,13 @@ def app():
     check("the update is installed", version() > 1)
 
 
+for _ in range(60):  # a phone that has just started has no connection for a while
+    if re.search(r"NetworkAgentInfo[^\n]*VALIDATED", shell("dumpsys", "connectivity")):
+        break
+    time.sleep(1)
+else:
+    print("no validated network, trying anyway")
+time.sleep(3)
 shell("setprop", "log.tag.Tube", "DEBUG")
 print(adb("install", "-r", APK))
 {"pages": pages, "playback": playback, "app": app}[PART]()

@@ -600,8 +600,10 @@ class MainActivity : ComponentActivity() {
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (role != Role.BROWSE) return
             val host = Uri.parse(url).host.orEmpty()
-            if (host.startsWith("accounts.google.")) { signingIn = true; pull.isEnabled = false; player.barHeight = 0 }
-            else if (signingIn && host == "m.youtube.com") {
+            if (host.startsWith("accounts.google.")) signingIn = true
+            // Google's own pages (sign-in, account) scroll inside themselves and have no bottom bar.
+            if (host != "m.youtube.com") { pull.isEnabled = false; player.barHeight = 0 }
+            else if (signingIn) {
                 signingIn = false
                 if (player.mode != PlayerLayer.Mode.HIDDEN) watch?.reload() // now with the account
             }

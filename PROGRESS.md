@@ -6,7 +6,20 @@
 - L4 confirmed by user (2026-11-07): signed in, no ads in the account.
 - TV is set to: layout **Clock**, font Oswald, **our screensaver after 1 min**, photo every 1 min, cameras primary = channel 2.
 
-## Last session (2026-12-22) — YouTube app for the phone (`youtube-phone/`)
+## Last session (2026-12-22, evening) — Tube: touch and the app's look
+- User (from the phone): tapping the seek bar left a preview stuck and didn't seek; grey frames around cards while scrolling;
+  no ads so far ("ללא פרסומות") → make everything look exactly like the app, touch instead of mouse, incl. settings and updates.
+- Cause: the browser's emulated mouse after each tap (reproduced on the emulator). Fixed in `tube.js`; tapping the bar now seeks.
+- Look: floating mini player (corners, resize, push off a side, X), corner arrow on the video, full-screen search list, back
+  arrow on pages below the tabs, two-line titles, settings screen and bottom panels as in the app, update panel with progress
+  (asks for the install permission and goes on by itself), "no connection" screen, "sponsor skipped · undo" notice.
+- Sideways = fullscreen also when the player wasn't ready yet or the video was opened with the phone on its side.
+- The gear on the You tab opens our settings; the site's own are the row "הגדרות YouTube" there.
+- Decision: bottom bar stays the site's (Home / Shorts / Subscriptions / You; no "+").
+- CI now has a third emulator (`app`): a real update from 1.0.1 to the newest release.
+- Only the user can check on the phone: seek bar and scrolling there, sign-in pages, next video, the account's own feed.
+
+## Session before (2026-12-22) — YouTube app for the phone (`youtube-phone/`)
 - User: wants on the phone what L4 gives on the TV — own app, no third-party apps (rejected Morphe/microG), own account.
 - Built "Tube" (`com.ohav.tube`): separate Gradle project, workflow `youtube-phone.yml`, releases `yt-v1.0.N` with
   `--latest=false` (TV Home's updater reads `releases/latest`). Same signing secrets. TV app untouched.
