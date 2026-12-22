@@ -43,10 +43,21 @@
 
 ## YouTube on the phone (`youtube-phone/`)
 - `youtube.com/tv` needs a D-pad, so the phone uses `m.youtube.com` + the phone's own UA without `; wv` / `Version/x`.
-- First page load embeds `ytInitialPlayerResponse` / `ytInitialData` → cleaned by property setters in `assets/tube.js`;
-  the rest by the `JSON.parse` / `Response.json` hooks, plus `isInlinePlaybackNoAd` as on the TV.
-- Tests: `node youtube-phone/tests/tube.test.js` (stand-in page); CI opens the signed APK on an emulator before publishing
-  (`tests/smoke.py`, screenshots in the `smoke` artifact). Cloud IPs soon get google.com/sorry instead of videos.
+- Two WebViews: `browse` (feeds, search, channels, sign-in) and `watch` in `PlayerLayer` (full / mini / bare = only the
+  video). `assets/tube.js` runs in both with a role; a link that belongs to the other layer is caught on click (or on
+  `pushState`) and sent to the app as `open`. Everything goes over `TubeBridge` (page → app `postMessage`, app → page
+  `{"t": ...}`).
+- Ads: first page load embeds `ytInitialPlayerResponse` / `ytInitialData` → cleaned by property setters; the rest by the
+  `JSON.parse` / `Response.json` hooks, plus `isInlinePlaybackNoAd` as on the TV.
+- Background: `PlaybackService` (mediaPlayback FGS + MediaSession + wake lock); `PlayerWebView` never learns that its window
+  is hidden; the page sees `visibilityState` = visible and gets timer-driven animation frames while away (the site needs
+  them to move to the next video). `navigator.mediaSession` does not exist in WebView, so titles come from `getVideoData()`.
+- Picture-in-picture: `setAutoEnterEnabled` (Android 12+), `onUserLeaveHint` before. Closing it with X = pause.
+- WebView also lacks `navigator.share` and voice search → bridged to Android's share sheet / speech dialog.
+- YouTube enforces Trusted Types: build injected elements with DOM calls, not `innerHTML`.
+- Tests: `node youtube-phone/tests/tube.test.js` (stand-in page); CI runs `tests/smoke.py pages|playback` with the signed APK
+  on two emulators and publishes only from main. Push to a `claude/tube*` branch = same checks, no release, and small
+  screenshots in the log (`@@name@@` base64 lines). Cloud IPs sometimes get google.com/sorry instead of videos.
 - Debug: `adb shell setprop log.tag.Tube DEBUG`, reopen → chrome://inspect.
 
 ## Testing rules
