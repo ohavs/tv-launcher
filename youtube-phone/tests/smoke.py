@@ -337,13 +337,16 @@ def playback():
     advances("after seeking")
 
     # The notice about a skipped sponsor, as the page sends it after skipping; its button goes back to where that began.
-    evaluate("watch", "(TubeBridge.postMessage(JSON.stringify({t: 'skipped', from: 5})), 1)")
-    time.sleep(0.8)
-    shot("notice")
-    tap(size[0] - 40 * density, bottom - 36 * density)
+    skipped = "(TubeBridge.postMessage(JSON.stringify({t: 'skipped', from: 5})), 1)"
+    evaluate("watch", skipped)
+    shell(f"sleep 0.5; input tap {int(size[0] - 40 * density)} {int(bottom - 36 * density)}")
     time.sleep(1.5)
     state = controls()
     check("undo returns to the skipped part", 4 < state["t"] < 12, state)
+    evaluate("watch", skipped)
+    time.sleep(0.5)
+    shot("notice")
+    time.sleep(5)
 
     # The mini player: where PlayerLayer.home() puts it.
     bar = (evaluate("browse", "document.querySelector('ytm-pivot-bar-renderer')?.offsetHeight || 0") or 0) * density

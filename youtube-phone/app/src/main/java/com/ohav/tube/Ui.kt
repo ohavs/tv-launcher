@@ -189,7 +189,7 @@ object Snack {
         view.alpha = 0f
         view.translationY = context.dp(16).toFloat()
         view.animate().alpha(1f).translationY(0f).setDuration(180).start()
-        view.postDelayed({ if (view.parent != null) close() }, 4000)
+        view.postDelayed({ if (view.parent != null) close() }, 5000)
     }
 }
 

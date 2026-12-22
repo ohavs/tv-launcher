@@ -137,6 +137,7 @@
     .tube-tap { position: fixed; inset: 0; z-index: 2147483647; }
     /* Mini player and picture-in-picture, drawn smaller by the app: only the video, no controls over it. */
     html.tube-bare * { visibility: hidden !important; }
+    html.tube-bare { background: #000 !important; }
     html.tube-bare #movie_player video, html.tube-bare .caption-window, html.tube-bare .caption-window * { visibility: visible !important; }`;
   const addCss = () => {
     if (watching) document.documentElement.classList.add('tube-watch');
