@@ -1,19 +1,28 @@
 package com.ohav.tube
 
 import android.annotation.SuppressLint
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.speech.RecognizerIntent
 import android.util.Log
+import android.util.Rational
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -25,56 +34,102 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * YouTube's mobile site (m.youtube.com) in a WebView — the phone sibling of TV Home's YouTubeActivity.
- * assets/tube.js strips ads from the page's data and skips SponsorBlock segments. The Google session is
- * ordinary site cookies in this app's private storage; nothing here reads the password or the cookies.
+ * YouTube's mobile site (m.youtube.com) arranged like the YouTube app: one WebView browses (home, Shorts, search,
+ * channels, sign-in), a second one in [PlayerLayer] is the watch page, so a video keeps playing in the mini player,
+ * in picture-in-picture or in the background. assets/tube.js runs in both: it strips ads from the page's data.
+ * The Google session is ordinary site cookies in this app's private storage; nothing here reads the password or them.
  */
 class MainActivity : ComponentActivity() {
+    private enum class Role { BROWSE, WATCH }
+
     private lateinit var root: FrameLayout
-    private lateinit var web: WebView
+    private lateinit var pull: SwipeRefreshLayout
+    private lateinit var browse: WebView
+    private lateinit var player: PlayerLayer
+    private var watch: PlayerWebView? = null
     private lateinit var error: TextView
     private lateinit var prefs: Prefs
-    private var page: JavaScriptReplyProxy? = null
-    private var portraitVideo = false
+    private val pages = HashMap<Role, JavaScriptReplyProxy>()
+    private var now: NowPlaying? = null
+    private var pageScrolls = false
+    private var browsePlaying = false
+    private var signingIn = false
+    private var coverJob: Job? = null
     private var fullscreen: View? = null
     private var fullscreenDone: WebChromeClient.CustomViewCallback? = null
+    private var fullscreenByRotation = false
+
+    private val speak = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val words = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@registerForActivityResult
+        browse.loadUrl(Uri.parse(Links.HOME + "results").buildUpon().appendQueryParameter("search_query", words).build().toString())
+    }
+    private var filesWanted: ValueCallback<Array<Uri>>? = null
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        filesWanted?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        filesWanted = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         // Dev switch, adb only: `setprop log.tag.Tube DEBUG` → chrome://inspect.
         if (Log.isLoggable(TAG, Log.DEBUG)) WebView.setWebContentsDebuggingEnabled(true)
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            Toast.makeText(this, R.string.old_webview, Toast.LENGTH_LONG).show()
+        }
 
-        root = FrameLayout(this)
+        root = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.page)) }
+        pull = SwipeRefreshLayout(this).apply {
+            setColorSchemeColors(getColor(R.color.text))
+            setProgressBackgroundColorSchemeColor(getColor(R.color.mini))
+            setOnRefreshListener { browse.reload() }
+            setOnChildScrollUpCallback { _, _ -> browse.scrollY > 0 || pageScrolls }
+        }
         error = TextView(this).apply {
             setText(R.string.load_failed)
             textSize = 16f
             gravity = Gravity.CENTER
+            setTextColor(getColor(R.color.text))
             setBackgroundColor(getColor(R.color.page))
             visibility = View.GONE
-            setOnClickListener { visibility = View.GONE; web.reload() }
+            setOnClickListener { visibility = View.GONE; browse.reload() }
         }
+        player = PlayerLayer(this, playerListener)
+        player.onBare = { on -> send(Role.WATCH, JSONObject().put("t", "bare").put("on", on)) }
+        root.addView(pull, FrameLayout.LayoutParams(-1, -1))
         root.addView(error, FrameLayout.LayoutParams(-1, -1))
+        root.addView(player, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
-        openWeb(Links.fromIntent(intent)?.takeIf { savedInstanceState == null } ?: savedInstanceState?.getString(STATE_URL) ?: Links.HOME)
 
+        val link = Links.fromIntent(intent)?.takeIf { savedInstanceState == null }
+        openBrowse(link?.takeUnless(Links::isWatch) ?: savedInstanceState?.getString(STATE_URL) ?: Links.HOME)
+        if (link != null && Links.isWatch(link)) openVideo(link)
+
+        Playback.control = ::control
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                val page = watch
                 when {
                     fullscreen != null -> leaveFullscreen()
-                    web.canGoBack() -> web.goBack()
+                    player.mode == PlayerLayer.Mode.FULL -> if (page != null && page.canGoBack()) page.goBack() else player.minimize()
+                    browse.canGoBack() -> browse.goBack()
                     else -> moveTaskToBack(true)
                 }
             }
@@ -82,99 +137,294 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) checkForUpdate()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun openWeb(url: String) {
-        web = WebView(this).apply {
-            setBackgroundColor(getColor(R.color.page))
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.userAgentString = browserUserAgent(WebSettings.getDefaultUserAgent(this@MainActivity))
-            webChromeClient = Chrome()
-            webViewClient = Client()
+    // ---- the two pages ---------------------------------------------------------------------------
+
+    private fun openBrowse(url: String) {
+        browse = WebView(this)
+        setUp(browse, Role.BROWSE)
+        pull.addView(browse, FrameLayout.LayoutParams(-1, -1))
+        browse.loadUrl(url)
+    }
+
+    /** Opens a watch link in the player layer, above whatever is being browsed. */
+    private fun openVideo(url: String) {
+        val id = Uri.parse(url).getQueryParameter("v")
+        if (watch != null && id != null && id == now?.id && player.mode != PlayerLayer.Mode.HIDDEN) {
+            player.expand()
+            return
         }
+        val page = watch ?: PlayerWebView(this).also {
+            setUp(it, Role.WATCH)
+            player.attach(it)
+            watch = it
+        }
+        page.onResume()
+        page.forgetHistory = true
+        coverUntilPlaying(id)
+        page.loadUrl(url)
+        player.expand()
+    }
+
+    private fun coverUntilPlaying(id: String?) {
+        coverJob?.cancel()
+        player.showCover(null)
+        coverJob = lifecycleScope.launch {
+            if (id != null) Thumbnails.load(id)?.let { player.showCover(it) }
+            delay(COVER_LIMIT_MS)
+            player.hideCover()
+        }
+    }
+
+    private fun uncover() {
+        coverJob?.cancel()
+        player.hideCover()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setUp(web: WebView, role: Role) {
+        web.setBackgroundColor(getColor(R.color.page))
+        web.isHapticFeedbackEnabled = role == Role.WATCH
+        web.overScrollMode = View.OVER_SCROLL_NEVER
+        web.isVerticalScrollBarEnabled = false
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
+            allowContentAccess = false
+            userAgentString = browserUserAgent(WebSettings.getDefaultUserAgent(this@MainActivity))
+        }
+        web.webChromeClient = Chrome()
+        web.webViewClient = Client(role)
         // Google renews the YouTube session from an accounts.google.com frame.
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(web, "TubeBridge", ORIGINS) { _, message, _, isMainFrame, reply ->
-                if (isMainFrame) onMessage(message.data ?: return@addWebMessageListener, reply)
+                if (isMainFrame) onMessage(role, message.data ?: return@addWebMessageListener, reply)
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(web, assets.open("tube.js").bufferedReader().use { it.readText() }, ORIGINS)
-        } else {
-            Toast.makeText(this, R.string.old_webview, Toast.LENGTH_LONG).show()
+            val script = assets.open("tube.js").bufferedReader().use { it.readText() }
+            WebViewCompat.addDocumentStartJavaScript(web, script.replace("'__ROLE__'", "'${role.name.lowercase()}'"), ORIGINS)
         }
-        root.addView(web, 0, FrameLayout.LayoutParams(-1, -1))
-        web.loadUrl(url)
     }
+
+    private fun send(role: Role, message: JSONObject) {
+        runCatching { pages[role]?.postMessage(message.toString()) }
+    }
+
+    private fun onMessage(role: Role, data: String, reply: JavaScriptReplyProxy) {
+        pages[role] = reply
+        val m = runCatching { JSONObject(data) }.getOrNull() ?: return
+        when (m.optString("t")) {
+            "ready" -> if (role == Role.WATCH) player.onBare(player.mode == PlayerLayer.Mode.MINI || player.mode == PlayerLayer.Mode.BARE)
+            "video" -> if (role == Role.WATCH) loadSegments(m.optString("id"), reply)
+            "skipped" -> Toast.makeText(this, R.string.skipped, Toast.LENGTH_SHORT).show()
+            "state" -> if (role == Role.WATCH) NowPlaying.parse(m)?.let(::onPlayback) else {
+                browsePlaying = m.optBoolean("on")
+                keepScreenOn()
+                // A Short with sound takes over from the mini player.
+                if (m.optBoolean("sound") && now?.playing == true) control("pause", 0)
+            }
+            // A video link in the browsed page, or a channel/search link in the watch page.
+            "open" -> {
+                val url = Links.internal(m.optString("url")) ?: return
+                if (Links.isWatch(url)) openVideo(url) else { leaveFullscreen(); player.minimize(); browse.loadUrl(url) }
+            }
+            "route" -> if (role == Role.BROWSE) {
+                player.barHeight = (m.optInt("bar") * resources.displayMetrics.density).toInt()
+                pull.isEnabled = m.optBoolean("pull")
+            }
+            "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
+            "share" -> {
+                val text = m.optString("text").takeIf(String::isNotBlank) ?: return
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, m.optString("title"))
+                startActivity(Intent.createChooser(send, null))
+            }
+            "voice" -> runCatching {
+                speak.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH))
+            }
+            "touch" -> if (role == Role.BROWSE) pageScrolls = m.optBoolean("scrolls")
+        }
+    }
+
+    private fun loadSegments(id: String, reply: JavaScriptReplyProxy) {
+        if (!prefs.sponsorBlock || !Links.isVideoId(id)) return
+        lifecycleScope.launch {
+            try {
+                val segments = SponsorBlock.segments(id)
+                if (segments.isNotEmpty()) reply.postMessage(SponsorBlock.message(id, segments))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "sponsorblock", e)
+            }
+        }
+    }
+
+    // ---- playback --------------------------------------------------------------------------------
+
+    private fun onPlayback(state: NowPlaying) {
+        if (player.mode == PlayerLayer.Mode.HIDDEN) return
+        now = state
+        if (state.playing) uncover()
+        player.show(state)
+        watch?.keepAlive = true // also while paused: play may be pressed from the notification
+        Playback.update(this, state)
+        keepScreenOn()
+        updatePictureInPicture()
+    }
+
+    private fun keepScreenOn() {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (now?.playing == true || browsePlaying) window.addFlags(flag) else window.clearFlags(flag)
+    }
+
+    private fun control(command: String, positionMs: Long) {
+        if (command == "close") { closePlayer(); return }
+        send(Role.WATCH, JSONObject().put("t", "do").put("c", command).put("pos", positionMs / 1000.0))
+    }
+
+    private val playerListener = object : PlayerLayer.Listener {
+        override fun onModeChanged(mode: PlayerLayer.Mode) {
+            val full = mode == PlayerLayer.Mode.FULL
+            // Black behind the status bar while the video touches it, as in the YouTube app.
+            window.statusBarColor = if (full) Color.BLACK else getColor(R.color.page)
+            WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = !full && resources.getBoolean(R.bool.light_bars)
+            pull.importantForAccessibility =
+                if (full) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            updatePictureInPicture()
+        }
+
+        override fun onToggle() = control(if (now?.playing == true) "pause" else "play", 0)
+        override fun onClose() = closePlayer()
+    }
+
+    private fun closePlayer() {
+        leaveFullscreen()
+        control("pause", 0)
+        player.hide()
+        now = null
+        Playback.stop()
+        keepScreenOn()
+        watch?.apply { keepAlive = false; loadUrl("about:blank") }
+        pages.remove(Role.WATCH)
+        updatePictureInPicture()
+    }
+
+    // ---- picture-in-picture ----------------------------------------------------------------------
+
+    private val canPip by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+
+    private fun wantsPip() = canPip && prefs.onLeave == Prefs.LEAVE_PIP && now?.playing == true && player.mode != PlayerLayer.Mode.HIDDEN
+
+    private fun pipParams(): PictureInPictureParams {
+        val state = now
+        val builder = PictureInPictureParams.Builder()
+        if (state != null && state.width > 0 && state.height > 0) {
+            val ratio = (state.width.toFloat() / state.height).coerceIn(0.42f, 2.38f) // Android's limits
+            builder.setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+            if (player.mode == PlayerLayer.Mode.FULL && fullscreen == null) {
+                val at = IntArray(2).also(player::getLocationInWindow)
+                val density = resources.displayMetrics.density
+                builder.setSourceRectHint(
+                    Rect(at[0], at[1] + (state.top * density).toInt(), at[0] + player.width, at[1] + (state.bottom * density).toInt())
+                )
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(wantsPip())
+        return builder.build()
+    }
+
+    private fun updatePictureInPicture() {
+        if (canPip && !isInPictureInPictureMode) runCatching { setPictureInPictureParams(pipParams()) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // From Android 12 the system does this itself (setAutoEnterEnabled).
+        if (Build.VERSION.SDK_INT < 31 && wantsPip()) runCatching { enterPictureInPictureMode(pipParams()) }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            if (fullscreen == null) { pull.visibility = View.GONE; player.bare(true) }
+            return
+        }
+        pull.visibility = View.VISIBLE
+        player.bare(false)
+        // Closed with its X rather than opened back up.
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) control("pause", 0)
+    }
+
+    // ---- fullscreen ------------------------------------------------------------------------------
+
+    private fun landscape(config: Configuration = resources.configuration) = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isInPictureInPictureMode) return
+        if (fullscreen != null && fullscreenByRotation && !landscape(newConfig)) leaveFullscreen()
+    }
+
+    private fun leaveFullscreen() {
+        val view = fullscreen ?: return
+        fullscreen = null
+        root.removeView(view)
+        fullscreenDone?.onCustomViewHidden()
+        fullscreenDone = null
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        WindowCompat.getInsetsController(window, root).show(WindowInsetsCompat.Type.systemBars())
+        updatePictureInPicture()
+    }
+
+    // ---- lifecycle -------------------------------------------------------------------------------
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        Links.fromIntent(intent)?.let { leaveFullscreen(); web.loadUrl(it) }
+        val link = Links.fromIntent(intent) ?: return
+        leaveFullscreen()
+        if (Links.isWatch(link)) openVideo(link) else { player.minimize(); browse.loadUrl(link) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(STATE_URL, web.url?.takeIf { Links.staysInside(android.net.Uri.parse(it)) })
+        outState.putString(STATE_URL, browse.url?.takeIf { Links.staysInside(Uri.parse(it)) })
     }
 
     override fun onStart() {
         super.onStart()
-        web.onResume()
+        browse.onResume()
+        send(Role.WATCH, JSONObject().put("t", "away").put("on", false))
     }
 
     override fun onStop() {
-        // As on the TV: nothing keeps playing behind other apps.
-        page?.postMessage("""{"t":"pause"}""")
-        web.onPause()
+        send(Role.BROWSE, JSONObject().put("t", "do").put("c", "pause"))
+        browse.onPause()
+        val screenOn = getSystemService(PowerManager::class.java).isInteractive
+        if (prefs.onLeave == Prefs.LEAVE_STOP && screenOn) control("pause", 0)
+        else send(Role.WATCH, JSONObject().put("t", "away").put("on", true))
         CookieManager.getInstance().flush() // stay signed in even if the system kills the app now
         super.onStop()
     }
 
     override fun onDestroy() {
-        root.removeView(web)
-        web.destroy()
+        Playback.control = null
+        Playback.stop()
+        browse.destroy()
+        watch?.destroy()
         super.onDestroy()
     }
 
-    private fun onMessage(data: String, reply: JavaScriptReplyProxy) {
-        page = reply
-        val m = runCatching { JSONObject(data) }.getOrNull() ?: return
-        when (m.optString("t")) {
-            "video" -> {
-                val id = m.optString("id").takeIf(Links::isVideoId) ?: return
-                if (!prefs.sponsorBlock) return
-                lifecycleScope.launch {
-                    try {
-                        val segments = SponsorBlock.segments(id)
-                        if (segments.isNotEmpty()) reply.postMessage(SponsorBlock.message(id, segments))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "sponsorblock", e)
-                    }
-                }
-            }
-            "skipped" -> Toast.makeText(this, R.string.skipped, Toast.LENGTH_SHORT).show()
-            "playing" -> {
-                portraitVideo = m.optBoolean("portrait")
-                val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                if (m.optBoolean("on")) window.addFlags(flag) else window.clearFlags(flag)
-            }
-        }
-    }
-
     private fun checkForUpdate() {
-        val now = System.currentTimeMillis()
-        if (now - prefs.lastUpdateCheck < UPDATE_EVERY_MS) return
+        val time = System.currentTimeMillis()
+        if (time - prefs.lastUpdateCheck < UPDATE_EVERY_MS) return
         lifecycleScope.launch {
             try {
                 val release = Updater.newer()
-                prefs.lastUpdateCheck = now
+                prefs.lastUpdateCheck = time
                 if (release != null) Updater.offer(this@MainActivity, release) {
                     lifecycleScope.launch { Updater.update(this@MainActivity, release) { } }
                 }
@@ -186,16 +436,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun leaveFullscreen() {
-        val view = fullscreen ?: return
-        fullscreen = null
-        root.removeView(view)
-        web.visibility = View.VISIBLE
-        fullscreenDone?.onCustomViewHidden()
-        fullscreenDone = null
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        WindowCompat.getInsetsController(window, root).show(WindowInsetsCompat.Type.systemBars())
-    }
+    // ---- WebView callbacks -----------------------------------------------------------------------
 
     private inner class Chrome : WebChromeClient() {
         // Without this, a <video> with no frame yet shows WebView's grey "play" poster.
@@ -206,9 +447,10 @@ class MainActivity : ComponentActivity() {
             fullscreen = view
             fullscreenDone = callback
             view.setBackgroundColor(Color.BLACK)
-            root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            web.visibility = View.INVISIBLE
-            if (!portraitVideo) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            root.addView(view, FrameLayout.LayoutParams(-1, -1))
+            // Turned sideways → turning back leaves; pressed the button → stay sideways until it is pressed again.
+            fullscreenByRotation = landscape()
+            if (!fullscreenByRotation && now?.portrait != true) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             WindowCompat.getInsetsController(window, root).apply {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 hide(WindowInsetsCompat.Type.systemBars())
@@ -217,6 +459,12 @@ class MainActivity : ComponentActivity() {
 
         override fun onHideCustomView() = leaveFullscreen()
 
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            filesWanted?.onReceiveValue(null)
+            filesWanted = callback
+            return runCatching { pickFiles.launch(params.createIntent()) }.onFailure { filesWanted = null }.isSuccess
+        }
+
         override fun onPermissionRequest(request: PermissionRequest) {
             // Widevine for protected videos; no microphone or camera.
             val drm = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
@@ -224,27 +472,54 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private inner class Client : WebViewClient() {
+    private inner class Client(private val role: Role) : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             if (uri.scheme != "https" && uri.scheme != "http") return true // "open in the YouTube app" (intent:, vnd.youtube:)
-            if (!request.isForMainFrame || Links.staysInside(uri)) return false
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
-            return true
+            if (!request.isForMainFrame) return false
+            val outside = Links.outside(uri) ?: uri.takeUnless(Links::staysInside)
+            if (outside != null) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, outside).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                return true
+            }
+            val url = uri.toString()
+            if (role == Role.BROWSE && Links.isWatch(url)) { openVideo(url); return true }
+            if (role == Role.WATCH && !Links.isWatch(url) && !request.isRedirect) {
+                // Signing in from the watch page, and anything else that isn't a video, happens in the browsed page.
+                leaveFullscreen()
+                player.minimize()
+                browse.loadUrl(url)
+                return true
+            }
+            return false
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (role != Role.BROWSE) return
+            val host = Uri.parse(url).host.orEmpty()
+            if (host.startsWith("accounts.google.")) { signingIn = true; pull.isEnabled = false; player.barHeight = 0 }
+            else if (signingIn && host == "m.youtube.com") {
+                signingIn = false
+                if (player.mode != PlayerLayer.Mode.HIDDEN) watch?.reload() // now with the account
+            }
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (role == Role.BROWSE) pull.isRefreshing = false
+            (view as? PlayerWebView)?.let { if (it.forgetHistory) { it.forgetHistory = false; it.clearHistory() } }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
-            if (request.isForMainFrame) error.apply { visibility = View.VISIBLE; bringToFront() }
+            if (!request.isForMainFrame) return
+            pull.isRefreshing = false
+            if (role == Role.WATCH) closePlayer()
+            error.visibility = View.VISIBLE
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             Log.w(TAG, "renderer gone (crash=${detail.didCrash()})")
-            val url = view.url?.takeIf { Links.staysInside(android.net.Uri.parse(it)) }
-            leaveFullscreen()
-            page = null
-            root.removeView(view)
-            view.destroy()
-            openWeb(url ?: Links.HOME)
+            // Both pages share the renderer, so start over where the user was browsing.
+            recreate()
             return true
         }
     }
@@ -253,6 +528,7 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "Tube"
         private const val STATE_URL = "url"
         private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
+        private const val COVER_LIMIT_MS = 8000L
         private val ORIGINS = setOf("https://m.youtube.com", "https://www.youtube.com")
 
         /** The phone's own browser identity without the "embedded view" markers, so YouTube serves its full mobile site. */

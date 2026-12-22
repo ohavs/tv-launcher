@@ -15,4 +15,14 @@
     <string name="skipped">דילגתי על קטע חסות</string>
     <string name="load_failed">YouTube לא נטען. הקש לניסיון חוזר</string>
     <string name="old_webview">כדי להסיר פרסומות, עדכן את Android System WebView בחנות Play</string>
+    <string name="playback">ניגון</string>
+    <string name="play">נגן</string>
+    <string name="pause">השהה</string>
+    <string name="next">הבא</string>
+    <string name="previous">הקודם</string>
+    <string name="close">סגור</string>
+    <string name="on_leave">ביציאה מהאפליקציה באמצע סרטון</string>
+    <string name="leave_pip">חלון צף</string>
+    <string name="leave_audio">ניגון ברקע</string>
+    <string name="leave_stop">השהיה</string>
 </resources>

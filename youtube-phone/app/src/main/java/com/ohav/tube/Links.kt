@@ -24,6 +24,17 @@ object Links {
             (host == "www.google.com" && uri.path.orEmpty().startsWith("/sorry/"))
     }
 
+    /** Links in descriptions go through youtube.com/redirect; this is where they lead. */
+    fun outside(uri: Uri): Uri? {
+        if (!isYouTube(uri.host.orEmpty().lowercase()) || uri.path != "/redirect") return null
+        return uri.getQueryParameter("q")?.let(Uri::parse)?.takeIf { it.scheme == "https" || it.scheme == "http" }
+    }
+
+    fun isWatch(url: String) = Uri.parse(url).path == "/watch"
+
+    /** An address the page asked to open, if it is one of the mobile site's own. */
+    fun internal(url: String): String? = Uri.parse(url).takeIf { it.scheme == "https" && it.host == "m.youtube.com" }?.toString()
+
     /** The page for a tapped or shared YouTube link; null when there is none (plain launch). */
     fun fromIntent(intent: Intent): String? = when (intent.action) {
         Intent.ACTION_VIEW -> intent.data?.let(::toMobile)

@@ -1,91 +1,243 @@
-"""Installs tube.apk on a running emulator, opens it and checks it from inside the page.
+"""Installs tube.apk on a running emulator and checks it from inside its pages.
 
-Fails when the app crashes or the ad script is not running on m.youtube.com. What YouTube itself
-serves to a data-centre address (it may ask "are you a robot?") is only printed.
-Usage: python tests/smoke.py tube.apk <output dir>      (needs adb, websocket-client)
+pages:    every kind of page opens, the script runs on it, no ads are left in the data.
+playback: sound, mini player, fullscreen by rotation, picture-in-picture, background, media controls.
+Fails when the app misbehaves. When YouTube refuses to play to a data-centre address (it may ask
+"are you a robot?") the playback checks can't run; that is printed as UNVERIFIED.
+Usage: python tests/smoke.py pages|playback tube.apk <output dir>      (needs adb, websocket-client, pillow)
+SHOTS=1 also prints small screenshots into the log as base64 lines (@@name@@...).
 """
+import base64
+import io
 import json
+import os
+import re
 import subprocess
 import sys
 import time
 import urllib.request
 
 import websocket
+from PIL import Image
 
-APK, OUT = sys.argv[1], sys.argv[2]
+PART, APK, OUT = sys.argv[1:4]
 APP = "com.ohav.tube"
-STATE = """JSON.stringify({url: location.href.slice(0, 120), title: document.title, script: window.__tube === true,
-  ua: navigator.userAgent, bridge: !!window.TubeBridge, videos: document.querySelectorAll('a[href^="/watch"]').length,
-  adCards: document.querySelectorAll('ad-slot-renderer').length,
+VIDEO = "https://youtu.be/dQw4w9WgXcQ"
+STATE = """({url: location.href.slice(0, 120), title: document.title, bridge: !!window.TubeBridge, ua: navigator.userAgent,
+  adCards: document.querySelectorAll('ad-slot-renderer').length, bare: document.documentElement.classList.contains('tube-bare'),
   player: (() => { const p = window.ytInitialPlayerResponse; return p ? {status: p.playabilityStatus?.status,
     adPlacements: p.adPlacements, adSlots: p.adSlots, playerAds: p.playerAds} : null; })(),
-  adShowing: !!document.querySelector('.ad-showing'), time: document.querySelector('video')?.currentTime})"""
+  adShowing: !!document.querySelector('.ad-showing'), fullscreen: !!document.fullscreenElement,
+  video: (() => { const v = document.querySelector('#movie_player video'); return v ? {t: v.currentTime, paused: v.paused, muted: v.muted,
+    box: Object.values(v.getBoundingClientRect().toJSON()).slice(0, 4).map(Math.round)} : null; })(), view: [innerWidth, innerHeight]})"""
+problems = []
 
 
 def adb(*args, binary=False):
     return subprocess.run(["adb", *args], capture_output=True, text=not binary, timeout=120).stdout
 
 
-def state():
-    pid = adb("shell", "pidof", APP).strip()
+def shell(*args):
+    return adb("shell", *args)
+
+
+def evaluate(role, js):
+    """Runs js in the browsed page or the player page; None while that page is not there."""
+    pid = shell("pidof", APP).strip()
     if not pid:
         return None
     adb("forward", "tcp:9333", f"localabstract:webview_devtools_remote_{pid}")
-    pages = json.load(urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10))
-    ws = websocket.create_connection(next(p for p in pages if p["type"] == "page")["webSocketDebuggerUrl"],
-                                     suppress_origin=True, timeout=20)
-    ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": STATE, "returnByValue": True}}))
-    while True:
-        msg = json.loads(ws.recv())
-        if msg.get("id") == 1:
-            ws.close()
-            return json.loads(msg["result"]["result"]["value"])
-
-
-def visit(name, *intent):
-    print(adb("shell", "am", "start", "-W", *intent, APP + "/.MainActivity"))
-    result = error = None
-    for _ in range(12):
-        time.sleep(5)
+    for page in json.load(urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10)):
+        if page["type"] != "page":
+            continue
+        ws = websocket.create_connection(page["webSocketDebuggerUrl"], suppress_origin=True, timeout=20)
         try:
-            result = state()
-            if result and result["url"].startswith("https://") and result["title"]:
-                break
+            ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {
+                "expression": f"window.__tube === '{role}' ? {js} : undefined", "returnByValue": True, "userGesture": True}}))
+            while True:
+                msg = json.loads(ws.recv())
+                if msg.get("id") == 1:
+                    break
+        finally:
+            ws.close()
+        value = msg["result"]["result"].get("value")
+        if value is not None:
+            return value
+    return None
+
+
+def until(role, ok, seconds=40):
+    """The page's state once ok(state) holds, or the last one seen."""
+    state, end = None, time.time() + seconds
+    while time.time() < end:
+        try:
+            state = evaluate(role, STATE) or state
+            if state and ok(state):
+                return state
         except Exception as e:  # page or DevTools socket not up yet
-            error = e
-    time.sleep(8)
-    try:
-        result = state() or result
-    except Exception as e:
-        error = e
-    with open(f"{OUT}/{name}.png", "wb") as f:
-        f.write(adb("exec-out", "screencap", "-p", binary=True))
-    print(name, json.dumps(result, indent=1, ensure_ascii=False), error or "")
-    return result
+            print("  ..", type(e).__name__, str(e)[:80])
+        time.sleep(1)
+    return state
 
 
-adb("shell", "setprop", "log.tag.Tube", "DEBUG")
+def check(name, ok, detail=""):
+    print("PASS" if ok else "FAIL", name, detail if not ok else "")
+    if not ok:
+        problems.append(name)
+
+
+def shot(name):
+    image = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
+    image.save(f"{OUT}/{name}.png")
+    if os.environ.get("SHOTS") == "1":
+        small = image.resize((360, image.height * 360 // image.width)) if image.height > image.width else image.resize((640, image.height * 640 // image.width))
+        data = io.BytesIO()
+        small.save(data, "JPEG", quality=55)
+        text = base64.b64encode(data.getvalue()).decode()
+        for i in range(0, len(text), 3000):
+            print(f"@@{name}@@{text[i:i + 3000]}")
+
+
+def open_link(url=None):
+    shell("am", "start", "-W", *(["-a", "android.intent.action.VIEW", "-d", url] if url else []), "-n", APP + "/.MainActivity")
+
+
+def no_ads(name, state):
+    p = (state or {}).get("player") or {}
+    left = {k: v for k, v in p.items() if k != "status" and v}
+    check(f"{name}: no ads in the data", not left and not (state or {}).get("adShowing"), left)
+
+
+def pages():
+    for name, url in [("home", None), ("search", "https://m.youtube.com/results?search_query=lofi+music"),
+                      ("channel", "https://m.youtube.com/@LofiGirl"), ("you", "https://m.youtube.com/feed/library")]:
+        open_link(url)
+        path = url.split(".com")[1].split("?")[0] if url else "/"
+        state = until("browse", lambda s: path in s["url"] and s["title"])
+        check(f"{name}: page and script", bool(state) and state["bridge"] and path in state["url"], state)
+        no_ads(name, state)
+        time.sleep(4)
+        shot(name)
+    check("gear on the You tab", evaluate("browse", "!!document.querySelector('.tube-gear')"))
+    evaluate("browse", "(document.querySelector('.tube-gear')?.click(), 1)")
+    time.sleep(2)
+    shot("settings")
+    check("settings open", "SettingsActivity" in shell("dumpsys", "activity", "activities").split("ResumedActivity")[-1][:200])
+    shell("input", "keyevent", "BACK")
+
+    # Tapping a result opens the player layer; the results stay underneath.
+    open_link("https://m.youtube.com/results?search_query=lofi+music")
+    until("browse", lambda s: "/results" in s["url"])
+    for _ in range(20):
+        if evaluate("browse", "document.querySelectorAll('a[href^=\"/watch\"]').length"):
+            break
+        time.sleep(1)
+    evaluate("browse", "(document.querySelector('a[href^=\"/watch\"]')?.click(), 1)")
+    state = until("watch", lambda s: "/watch" in s["url"], 20)
+    check("a tapped video opens in the player layer", bool(state), state)
+    no_ads("tapped video", state)
+    check("the results stay underneath", "/results" in (evaluate("browse", "location.href") or ""))
+
+
+def playback():
+    shell("settings", "put", "system", "accelerometer_rotation", "0")
+    started = time.time()
+    open_link(VIDEO)
+    playing = lambda s: s["video"] and s["video"]["t"] > 2 and not s["video"]["paused"]
+    state = until("watch", playing, 60)
+    print(f"first seconds of video after {time.time() - started:.1f}s", json.dumps(state, ensure_ascii=False))
+    no_ads("watch", state)
+    if not state or not playing(state):
+        shot("no-video")
+        if state and state["player"] and state["player"]["status"] == "OK":
+            check("video plays", False, state)
+        else:
+            print("UNVERIFIED: YouTube did not serve the video here, playback was not checked")
+        return
+    check("starts with sound", not state["video"]["muted"])
+    check("video at the top, no top bar", state["video"]["box"][1] <= 1, state["video"]["box"])
+    time.sleep(4)
+    shot("watch")
+
+    def advances(name, seconds=4):
+        a = evaluate("watch", STATE)["video"]
+        time.sleep(seconds)
+        b = evaluate("watch", STATE)["video"]
+        check(f"{name}: keeps playing", b["t"] - a["t"] > seconds * 0.5 and not b["paused"], (a, b))
+
+    size = [int(n) for n in re.search(r"(\d+)x(\d+)", shell("wm", "size")).groups()]
+    middle = str(size[0] // 2)
+    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "250")
+    state = until("watch", lambda s: s["bare"], 5)
+    check("dragged down to the mini player", state["bare"], state)
+    advances("mini player")
+    shot("mini")
+    print("mini video box", evaluate("watch", STATE)["video"]["box"], evaluate("watch", STATE)["view"])
+    bar = evaluate("browse", "document.querySelector('ytm-pivot-bar-renderer')?.offsetHeight || 0") or 0
+    density = int(re.findall(r"\d+", shell("wm", "density"))[0]) / 160
+    window = re.search(r"mAppBounds=Rect\(\d+, \d+ - \d+, (\d+)\)", shell("dumpsys", "window"))
+    bottom = int(window.group(1)) if window else size[1]
+    shell("input", "tap", str(size[0] // 5), str(int(bottom - (bar + 30) * density)))
+    state = until("watch", lambda s: not s["bare"], 5)
+    check("tapped back to full size", not state["bare"], state)
+    time.sleep(1)
+    shot("full-again")
+
+    shell("settings", "put", "system", "user_rotation", "1")
+    state = until("watch", lambda s: s["fullscreen"], 6)
+    check("turning the phone goes fullscreen", state["fullscreen"], state)
+    shot("rotated")
+    shell("settings", "put", "system", "user_rotation", "0")
+    state = until("watch", lambda s: not s["fullscreen"], 6)
+    check("turning back leaves fullscreen", not state["fullscreen"], state)
+    advances("after rotation", 3)
+
+    session = lambda: shell("dumpsys", "media_session").split("Audio playback")[0]
+    check("media session is playing", re.search(r"com\.ohav\.tube[\s\S]*?state=(PLAYING|3)", session()), session()[:1500])
+    check("notification with the title", "Rick Astley" in shell("dumpsys", "notification", "--noredact"))
+    shell("cmd", "media_session", "dispatch", "pause")
+    check("headset pause", until("watch", lambda s: s["video"]["paused"], 5)["video"]["paused"])
+    shell("cmd", "media_session", "dispatch", "play")
+    check("headset play", not until("watch", lambda s: not s["video"]["paused"], 5)["video"]["paused"])
+
+    shell("input", "keyevent", "HOME")
+    time.sleep(3)
+    pinned = "mode=pinned" in shell("dumpsys", "activity", "activities") or "pinned" in shell("dumpsys", "activity", "activities")
+    check("leaving the app opens the floating window", pinned)
+    advances("floating window")
+    shot("pip")
+    print("pip video box", evaluate("watch", STATE)["video"]["box"], evaluate("watch", STATE)["view"])
+    open_link()
+    state = until("watch", lambda s: not s["bare"], 6)
+    check("back from the floating window", not state["bare"], state)
+    time.sleep(1)
+    shot("after-pip")
+
+    shell("input", "keyevent", "SLEEP")
+    time.sleep(6)
+    check("screen is off", "mWakefulness=Awake" not in shell("dumpsys", "power"))
+    advances("screen off", 15)
+    shell("input", "keyevent", "WAKEUP")
+    shell("wm", "dismiss-keyguard")
+    time.sleep(2)
+
+    evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
+    state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 25)
+    check("next video plays", state and "dQw4w9WgXcQ" not in state["url"] and not state["video"]["paused"], state)
+    check("next video has sound", not state["video"]["muted"])
+    check("next video has no ad", not state["adShowing"])
+    shot("next")
+
+
+shell("setprop", "log.tag.Tube", "DEBUG")
 print(adb("install", "-r", APK))
-results = [
-    visit("home"),
-    visit("watch", "-a", "android.intent.action.VIEW", "-d", "https://youtu.be/dQw4w9WgXcQ"),
-]
-adb("shell", "am", "start", "-n", APP + "/.SettingsActivity")
-time.sleep(4)
-with open(f"{OUT}/settings.png", "wb") as f:
-    f.write(adb("exec-out", "screencap", "-p", binary=True))
-
+{"pages": pages, "playback": playback}[PART]()
 log = adb("logcat", "-d")
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(log)
 crash = [l for l in log.splitlines() if "AndroidRuntime" in l and " E " in l]
 if crash:
-    sys.exit("app crashed:\n" + "\n".join(crash[:40]))
-if not all(results):
-    sys.exit("app is not running or its page did not load")
-for r in results:
-    if r["url"].startswith("https://m.youtube.com") and not (r["script"] and r["bridge"]):
-        sys.exit("the ad script is not running on the page")
-    p = r["player"]
-    if p and (p.get("adPlacements") or p.get("adSlots") or p.get("playerAds")):
-        sys.exit("ads were left in the player data")
+    problems.append("app crashed:\n" + "\n".join(crash[:40]))
+print("\n".join(l for l in log.splitlines() if " Tube " in l or "Tube  " in l)[-3000:])
+if problems:
+    sys.exit("failed: " + "\n".join(problems))

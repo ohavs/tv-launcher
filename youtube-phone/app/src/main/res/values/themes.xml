@@ -1,5 +1,8 @@
 <resources>
     <color name="page">#FFFFFF</color>
+    <color name="text">#0F0F0F</color>
+    <color name="text_dim">#606060</color>
+    <color name="mini">#F2F2F2</color>
     <color name="icon_bg">#1B1B1F</color>
     <bool name="light_bars">true</bool>
     <style name="Theme.Tube" parent="android:Theme.Material.Light">

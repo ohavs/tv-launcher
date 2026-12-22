@@ -1,5 +1,6 @@
 name: Build & Release YouTube phone app
 
+# main: build, check on emulators, publish. claude/tube* branches: the same without publishing.
 on:
   push:
     branches: [main, 'claude/tube*']
@@ -9,18 +10,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-youtube-phone
+  group: release-youtube-phone-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: youtube-phone
+
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: youtube-phone
     steps:
       - uses: actions/checkout@v4
 
@@ -46,7 +48,29 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk tube.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs tube.apk
 
-      - name: Open it on an emulator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: youtube-phone/tube.apk
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [pages, playback]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: youtube-phone
+
+      - name: Check it on an emulator
+        env:
+          SHOTS: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -58,19 +82,32 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          pip install -q websocket-client
-          mkdir -p smoke && python tests/probe.py
+          pip install -q websocket-client pillow
+          mkdir -p smoke && python -u tests/smoke.py ${{ matrix.part }} tube.apk smoke
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke
+          name: smoke-${{ matrix.part }}
           path: youtube-phone/smoke
           if-no-files-found: ignore
 
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: emulator
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: youtube-phone
+
       # --latest=false: TV Home's updater reads releases/latest, which must stay a TV release.
       - name: Publish release
-        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

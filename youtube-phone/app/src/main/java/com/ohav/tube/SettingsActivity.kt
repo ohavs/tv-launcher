@@ -3,6 +3,8 @@ package com.ohav.tube
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -54,6 +56,15 @@ class SettingsActivity : ComponentActivity() {
                 isChecked = prefs.sponsorBlock
                 setPadding(0, 0, 0, pad)
                 setOnCheckedChangeListener { _, on -> prefs.sponsorBlock = on }
+            })
+            addView(TextView(this@SettingsActivity).apply { setText(R.string.on_leave); textSize = 16f })
+            addView(RadioGroup(this@SettingsActivity).apply {
+                setPadding(0, 0, 0, pad)
+                listOf(R.string.leave_pip, R.string.leave_audio, R.string.leave_stop).forEachIndexed { i, label ->
+                    addView(RadioButton(context).apply { id = i + 1; setText(label); textSize = 16f })
+                }
+                check(prefs.onLeave + 1)
+                setOnCheckedChangeListener { _, id -> if (id > 0) prefs.onLeave = id - 1 }
             })
             addView(check)
             addView(status)

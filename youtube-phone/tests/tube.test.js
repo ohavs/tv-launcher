@@ -14,20 +14,28 @@ const feed = { responseContext: {}, contents: { list: [
   { itemSectionRenderer: { contents: [{ adSlotRenderer: {} }, { videoWithContextRenderer: { id: 2 } }] } },
   { itemSectionRenderer: { contents: [] } },
 ] }, entries: [{ command: { reelWatchEndpoint: { adClientParams: { isAd: true } } } }, { command: { reelWatchEndpoint: { videoId: 'x' } } }] };
-const html = `<!doctype html><head></head><body><ad-slot-renderer>AD</ad-slot-renderer><video></video>
+const html = `<!doctype html><head></head><body><div id="header-bar"><header></header></div><ad-slot-renderer>AD</ad-slot-renderer>
+<div style="transform:scale(.5);opacity:.99"><div id="movie_player" style="position:relative;height:200px"><video style="height:200px"></video></div></div>
+<a id="v" href="/watch?v=ccccccccccc"><b>video</b></a> <a id="c" href="/@chan">chan</a>
 <script>var ytInitialPlayerResponse = ${JSON.stringify(player)}; var ytInitialData = ${JSON.stringify(feed)};</script></body>`;
 
 (async () => {
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 400, height: 850 } });
   const errors = [];
+  const open = async (role, url) => {
+  const page = await browser.newPage({ viewport: { width: 400, height: 850 } });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', (r) => (r.request().url().includes('/youtubei/')
     ? r.fulfill({ json: r.request().url().includes('get_watch') ? [{ playerResponse: player }, { watchNextResponse: feed }] : player })
     : r.fulfill({ contentType: 'text/html', body: html })));
   await page.addInitScript(() => { window.sent = []; window.TubeBridge = { postMessage: (m) => window.sent.push(m) }; });
-  await page.addInitScript(script);
-  await page.goto('https://m.youtube.com/');
+  await page.addInitScript(script.replace("'__ROLE__'", `'${role}'`));
+  await page.goto(url);
+  return page;
+  };
+  const page = await open('watch', 'https://m.youtube.com/watch?v=aaaaaaaaaaa');
+  const sent = (p) => p.evaluate(() => window.sent.map((m) => JSON.parse(m)));
+  const tell = (p, m) => p.evaluate((d) => TubeBridge.onmessage({ data: JSON.stringify(d) }), m);
 
   const okPlayer = (p) => { assert.deepEqual([p.adPlacements, p.adSlots, p.playerAds], [[], [], []]); assert.deepEqual(p.streamingData.formats, [1]); };
   const okFeed = (f) => {
@@ -61,6 +69,49 @@ const html = `<!doctype html><head></head><body><ad-slot-renderer>AD</ad-slot-re
     return [first, now];
   });
   assert.deepEqual(at, [20, 12]);
+
+  // Mini player / picture-in-picture: the video alone fills the window, even inside transformed parents.
+  await tell(page, { t: 'bare', on: true });
+  const bare = await page.evaluate(() => { const v = document.querySelector('video'); const r = v.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, getComputedStyle(v).visibility, getComputedStyle(document.querySelector('#v')).visibility]; });
+  assert.deepEqual(bare, [0, 0, 400, 850, 'visible', 'hidden']);
+  await tell(page, { t: 'bare', on: false });
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#v')).visibility), 'visible');
+
+  // In the background the page still believes it is seen, and its frame callbacks still run.
+  const seen = await page.evaluate(async () => {
+    let told = 0; document.addEventListener('visibilitychange', () => { told++; });
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    TubeBridge.onmessage({ data: '{"t":"away","on":true}' });
+    const cancelled = requestAnimationFrame(() => { told += 100; }); cancelAnimationFrame(cancelled);
+    await new Promise((r) => requestAnimationFrame(r));
+    return [document.hidden, document.visibilityState, told];
+  });
+  assert.deepEqual(seen, [false, 'visible', 0]);
+
+  // Controls from the notification reach the site's player, and playback is reported.
+  const calls = await page.evaluate(() => {
+    const log = []; const p = document.querySelector('#movie_player');
+    Object.assign(p, { playVideo: () => log.push('play'), nextVideo: () => log.push('next'), getVideoData: () => ({ video_id: 'bbbbbbbbbbb', title: 'T', author: 'A' }), isMuted: () => true, unMute: () => log.push('unmute') });
+    for (const c of ['play', 'next', 'constructor']) TubeBridge.onmessage({ data: JSON.stringify({ t: 'do', c }) });
+    document.querySelector('video').dispatchEvent(new Event('playing'));
+    document.querySelector('video').dispatchEvent(new Event('playing'));
+    return log;
+  });
+  assert.deepEqual(calls, ['play', 'next', 'unmute']);
+  const state = (await sent(page)).filter((m) => m.t === 'state').pop();
+  assert.deepEqual([state.on, state.id, state.title, state.channel, state.dur], [true, 'bbbbbbbbbbb', 'T', 'A', 100]);
+
+  // Links go to the layer they belong to.
+  await page.click('#c');
+  assert.deepEqual((await sent(page)).pop(), { t: 'open', url: 'https://m.youtube.com/@chan' });
+  assert(page.url().includes('/watch'));
+  const home = await open('browse', 'https://m.youtube.com/feed/library');
+  await home.click('#v b');
+  assert.deepEqual((await sent(home)).pop(), { t: 'open', url: 'https://m.youtube.com/watch?v=ccccccccccc' });
+  assert(home.url().endsWith('/feed/library'));
+  await home.click('.tube-gear');
+  assert.deepEqual((await sent(home)).pop(), { t: 'settings' });
+  assert((await sent(home)).some((m) => m.t === 'route' && m.pull === true));
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('ok');

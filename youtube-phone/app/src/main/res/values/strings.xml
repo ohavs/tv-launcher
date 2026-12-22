@@ -15,4 +15,14 @@
     <string name="skipped">Sponsor segment skipped</string>
     <string name="load_failed">Could not load YouTube. Tap to retry</string>
     <string name="old_webview">Update "Android System WebView" in Play Store to remove ads</string>
+    <string name="playback">Playback</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next</string>
+    <string name="previous">Previous</string>
+    <string name="close">Close</string>
+    <string name="on_leave">When leaving the app during a video</string>
+    <string name="leave_pip">Floating window</string>
+    <string name="leave_audio">Keep playing in the background</string>
+    <string name="leave_stop">Pause</string>
 </resources>
