@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
     private var now: NowPlaying? = null
     private var pageScrolls = false
     private var browsePlaying = false
+    private var night = 0
+    private var themeChanged = false
     private var signingIn = false
     private var coverJob: Job? = null
     private var fullscreen: FullscreenFrame? = null
@@ -89,6 +91,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        night = night()
         // Dev switch, adb only: `setprop log.tag.Tube DEBUG` → chrome://inspect.
         if (Log.isLoggable(TAG, Log.DEBUG)) WebView.setWebContentsDebuggingEnabled(true)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -371,8 +374,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (night(newConfig) != night) { themeChanged = true; followTheme() }
         if (isInPictureInPictureMode) return
         if (fullscreen != null && fullscreenByRotation && !landscape(newConfig)) leaveFullscreen()
+    }
+
+    private fun night(config: Configuration = resources.configuration) = config.uiMode and Configuration.UI_MODE_NIGHT_MASK
+
+    /** Dark/light changed: start over in the new colours, but never in the middle of a video. */
+    private fun followTheme() {
+        if (themeChanged && player.mode == PlayerLayer.Mode.HIDDEN) recreate()
     }
 
     private fun leaveFullscreen() {
@@ -405,6 +416,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         browse.onResume()
+        followTheme()
         send(Role.WATCH, JSONObject().put("t", "away").put("on", false))
     }
 

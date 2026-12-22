@@ -121,6 +121,7 @@ def ask_player(video, flag):
 
 
 def pages():
+    shell("cmd", "uimode", "night", "yes")
     for name, url in [("home", None), ("search", "https://m.youtube.com/results?search_query=lofi+music"),
                       ("channel", "https://m.youtube.com/@LofiGirl"), ("you", "https://m.youtube.com/feed/library")]:
         open_link(url)
@@ -130,6 +131,7 @@ def pages():
         no_ads(name, state)
         time.sleep(8)
         shot(name)
+    check("the site follows the phone's dark mode", evaluate("browse", "matchMedia('(prefers-color-scheme: dark)').matches"))
     check("gear on the You tab", evaluate("browse", "!!document.querySelector('.tube-gear')"))
     evaluate("browse", "(document.querySelector('.tube-gear')?.click(), 1)")
     time.sleep(2)
