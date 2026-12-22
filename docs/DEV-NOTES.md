@@ -60,8 +60,19 @@
 - Android re-creates the screen on font/wallpaper changes → video + position are in the saved state (same process only).
 - WebView also lacks `navigator.share` and voice search → bridged to Android's share sheet / speech dialog.
 - YouTube enforces Trusted Types: build injected elements with DOM calls, not `innerHTML`.
-- Tests: `node youtube-phone/tests/tube.test.js` (stand-in page); CI runs `tests/smoke.py pages|playback` with the signed APK
-  on two emulators and publishes only from main. Push to a `claude/tube*` branch = same checks, no release, and small
+- **Touch, not mouse:** after each tap Chromium plays out emulated mouse events (`sourceCapabilities.firesTouchEvents`) that
+  never leave. The site took them for a hovering pointer: seek preview stuck over the video, grey frame around cards. `tube.js`
+  swallows the hover events everywhere and press events only on the seek bar and cards (search suggestions need `mousedown`),
+  rewrites `:hover` rules to `:active`, and answers "no" to hover/fine-pointer media queries. The site seeks on a *tap* only for
+  a mouse, so tapping the bar is ours (`seekTo`); dragging it is the site's. Scroll start = `pointercancel` → `tube-scrolling`.
+- `load` of `<link>/<style>` is seen by capture listeners on `document`, never on `window`.
+- Site controls are on screen exactly while `#player-control-overlay` has `fadein` (~3 s).
+- App messages (page → app): `ready, video, skipped{from}, state, open, route{bar,pull}, back, mini, settings, share, voice, touch`.
+- Own UI (`Ui.kt`): `Row`, `pill`, `Sheet` (bottom panel), `Snack`, `PullLayout`; colours in `values/themes.xml` + `values-night`.
+  The gear on the You tab opens `SettingsActivity`; the site's own settings are a row there (`MainActivity.ACTION_PAGE`).
+- Mini player = floating window (`PlayerLayer.home()` decides its place): corners, double tap/pinch = size, off a side = pause + tab.
+- Tests: `node youtube-phone/tests/tube.test.js` (stand-in page); CI runs `tests/smoke.py pages|playback|app` with the signed APK
+  on three emulators (`app` installs the same build as 1.0.1 and updates it for real to the newest release) and publishes only from main. Push to a `claude/tube*` branch = same checks, no release, and small
   screenshots in the log (`@@name@@` base64 lines). Cloud IPs get
   google.com/sorry, or one video and then "confirm you're not a bot" (same with the script off) → such checks print UNVERIFIED.
 - `adb shell input swipe` with a short duration sends no MOVE events on a busy emulator: use ~2000 ms.

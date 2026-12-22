@@ -134,6 +134,7 @@
     .tube-min { position: absolute; top: 0; left: 0; z-index: 3; width: 48px; height: 48px; padding: 12px; border: 0; background: none; color: #fff; }
     .tube-min::before { content: ''; display: block; width: 24px; height: 24px; background: currentColor; clip-path: path('M12 15.7L4.9 8.6l1.4-1.4 5.7 5.7 5.7-5.7 1.4 1.4z'); }
     :fullscreen .tube-min { display: none; }
+    .tube-tap { position: fixed; inset: 0; z-index: 2147483647; }
     /* Mini player and picture-in-picture, drawn smaller by the app: only the video, no controls over it. */
     html.tube-bare * { visibility: hidden !important; }
     html.tube-bare #movie_player video, html.tube-bare .caption-window, html.tube-bare .caption-window * { visibility: visible !important; }`;
@@ -335,16 +336,29 @@
     commands.away = (on) => { away = on; if (on) for (const id of [...waiting.keys()]) setTimeout(() => fire(id), 50); };
   }
 
-  // Turning the phone sideways opens the video in fullscreen, as in the app (the app leaves it when turned back).
-  // Browsers allow entering fullscreen without a tap only inside this event.
+  // Sideways the video fills the screen, as in the app (which also leaves that when turned back). Browsers let a page do so
+  // only inside the turning event or right after a tap: when the player's button wasn't there yet, the app lends a tap.
   if (watching && screen.orientation) {
-    screen.orientation.addEventListener('change', () => {
-      const v = mainVideo();
-      if (!screen.orientation.type.startsWith('landscape') || document.fullscreenElement || !v || !v.videoWidth) return;
-      if (document.documentElement.classList.contains('tube-bare') || away) return;
-      const button = document.querySelector('#player-container-id button.fullscreen-icon, .ytp-fullscreen-button');
-      if (button) button.click(); else api()?.toggleFullscreen?.();
-    });
+    const sideways = () => screen.orientation.type.startsWith('landscape') && Math.min(screen.width, screen.height) < 600;
+    let wanted = sideways();
+    let tries = 0;
+    let asked = -1e9;
+    const button = () => (wanted && !document.fullscreenElement && !away && mainVideo()?.videoWidth && !document.documentElement.classList.contains('tube-bare')
+      ? document.querySelector('#player-container-id button.fullscreen-icon') : null);
+    const enter = () => { const b = button(); if (b) { asked = performance.now(); b.click(); } };
+    screen.orientation.addEventListener('change', () => { wanted = sideways(); tries = 0; enter(); });
+    document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) wanted = false; });
+    setInterval(() => {
+      if (tries >= 3 || performance.now() - asked < 2500 || !button()) return;
+      tries++;
+      asked = performance.now();
+      const cover = document.createElement('div');
+      cover.className = 'tube-tap';
+      cover.addEventListener('click', (e) => { e.stopPropagation(); cover.remove(); enter(); });
+      document.body.append(cover);
+      setTimeout(() => cover.remove(), 1000);
+      post({ t: 'gesture' });
+    }, 500);
   }
 
   // ---- routes and SponsorBlock -----------------------------------------------------------------

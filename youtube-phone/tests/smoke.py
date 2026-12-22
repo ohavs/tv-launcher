@@ -436,6 +436,23 @@ def playback():
     shell("wm", "dismiss-keyguard")
     time.sleep(2)
 
+    # Opened with the phone already on its side (here: the screen is re-created that way).
+    shell("settings", "put", "system", "user_rotation", "1")
+    until("watch", lambda s: s["fullscreen"], 6)
+    shell("settings", "put", "system", "font_scale", "1.15")
+    time.sleep(4)
+    state = until("watch", lambda s: s["fullscreen"] and playing(s), 30)
+    shot("sideways")
+    if state["player"] and state["player"]["status"] == "OK":
+        check("a video opened sideways fills the screen", state["fullscreen"], state)
+    else:
+        print("UNVERIFIED: YouTube refused the video, opening it sideways was not checked", state["player"])
+    shell("settings", "put", "system", "user_rotation", "0")
+    until("watch", lambda s: not s["fullscreen"], 6)
+    shell("settings", "put", "system", "font_scale", "1.0")
+    time.sleep(4)
+    until("watch", playing, 20)
+
     next_video(playing)
     # X puts the player away.
     shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "1500")

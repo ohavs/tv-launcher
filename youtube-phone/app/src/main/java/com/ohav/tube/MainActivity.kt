@@ -14,10 +14,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.util.Log
 import android.util.Rational
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -286,6 +289,7 @@ class MainActivity : ComponentActivity() {
                 pull.isEnabled = m.optBoolean("pull")
             }
             "back" -> if (role == Role.BROWSE) { if (browse.canGoBack()) browse.goBack() else browse.loadUrl(Links.HOME) }
+            "gesture" -> if (role == Role.WATCH && landscape() && fullscreen == null && player.mode == PlayerLayer.Mode.FULL) lendTap()
             "mini" -> if (role == Role.WATCH) { leaveFullscreen(); player.minimize() }
             "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
             "share" -> {
@@ -446,6 +450,18 @@ class MainActivity : ComponentActivity() {
     /** Dark/light changed: start over in the new colours, but never in the middle of a video. */
     private fun followTheme() {
         if (themeChanged && player.mode == PlayerLayer.Mode.HIDDEN) recreate()
+    }
+
+    /** The page may fill the screen only right after a tap; it has put a cover of its own there to receive this one. */
+    private fun lendTap() {
+        val page = watch ?: return
+        val time = SystemClock.uptimeMillis()
+        for ((action, at) in listOf(MotionEvent.ACTION_DOWN to time, MotionEvent.ACTION_UP to time + 40)) {
+            val e = MotionEvent.obtain(time, at, action, page.width / 2f, page.height / 2f, 0)
+            e.source = InputDevice.SOURCE_TOUCHSCREEN
+            page.dispatchTouchEvent(e)
+            e.recycle()
+        }
     }
 
     private fun leaveFullscreen() {

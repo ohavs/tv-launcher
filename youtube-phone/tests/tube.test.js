@@ -26,8 +26,8 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
 (async () => {
   const browser = await chromium.launch();
   const errors = [];
-  const open = async (role, url) => {
-  const page = await browser.newPage({ viewport: { width: 400, height: 850 }, hasTouch: true, isMobile: true });
+  const open = async (role, url, viewport = { width: 400, height: 850 }) => {
+  const page = await browser.newPage({ viewport, hasTouch: true, isMobile: true });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', (r) => (r.request().url().includes('/youtubei/')
     ? r.fulfill({ json: r.request().url().includes('get_watch') ? [{ playerResponse: player }, { watchNextResponse: feed }] : player })
@@ -137,6 +137,25 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   const state = (await sent(page)).filter((m) => m.t === 'state').pop();
   assert.equal(state.box.length, 4);
   assert.deepEqual([state.on, state.id, state.title, state.channel, state.dur], [true, 'bbbbbbbbbbb', 'T', 'A', 100]);
+
+  // Opened sideways: the app is asked for a tap, and that tap (not the page's own doing) presses the fullscreen button. Once.
+  const wide = await open('watch', 'https://m.youtube.com/watch?v=aaaaaaaaaaa', { width: 850, height: 400 });
+  await wide.evaluate(() => {
+    window.pressed = 0;
+    Object.defineProperty(document.querySelector('video'), 'videoWidth', { value: 640 });
+    const holder = document.createElement('div'); holder.id = 'player-container-id';
+    const button = document.createElement('button'); button.className = 'fullscreen-icon'; holder.append(button); document.body.append(holder);
+    button.addEventListener('click', () => { window.pressed++; document.documentElement.requestFullscreen(); });
+  });
+  await wide.waitForFunction(() => window.sent.includes('{"t":"gesture"}'), null, { timeout: 5000 });
+  assert.equal(await wide.evaluate(() => window.pressed), 0);
+  await wide.touchscreen.tap(425, 200);
+  await wide.waitForFunction(() => document.fullscreenElement && window.pressed === 1, null, { timeout: 3000 });
+  await wide.evaluate(() => document.exitFullscreen());
+  await wide.waitForTimeout(3500);
+  assert.deepEqual(await wide.evaluate(() => [window.pressed, window.sent.filter((m) => m.includes('gesture')).length, document.querySelectorAll('.tube-tap').length]), [1, 1, 0]);
+  await wide.close();
+  assert(!(await sent(page)).some((m) => m.t === 'gesture'));
 
   // A video refused inside the page is loaded afresh, once.
   const refused = () => page.evaluate(() => {
