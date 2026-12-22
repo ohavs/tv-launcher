@@ -260,19 +260,22 @@ class PlayerLayer(private val activity: Activity, private val listener: Listener
             return if (layoutDirection == LAYOUT_DIRECTION_RTL) e.x > dp(96) else e.x < width - dp(96)
         }
         if (mode != Mode.FULL) return false
+        if (e.actionMasked != MotionEvent.ACTION_DOWN) velocity?.addMovement(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x
                 downY = e.y
+                velocity?.recycle()
+                velocity = VelocityTracker.obtain().apply { addMovement(e) }
                 startedOnVideo = e.y < if (video.isEmpty) width * 9f / 16 else video.bottom
             }
             MotionEvent.ACTION_POINTER_DOWN -> startedOnVideo = false
             MotionEvent.ACTION_MOVE -> {
                 val dy = e.y - downY
                 if (startedOnVideo && dy > slop * 1.5f && dy > abs(e.x - downX) * 1.5f) {
+                    // A busy phone may deliver the whole drag as this one move, so it already counts.
                     dragging = true
-                    downY = e.y
-                    velocity = VelocityTracker.obtain()
+                    follow(e)
                     return true
                 }
             }
@@ -280,12 +283,16 @@ class PlayerLayer(private val activity: Activity, private val listener: Listener
         return false
     }
 
+    private fun follow(e: MotionEvent) {
+        shrink = ((e.y - downY) / stripTop()).coerceIn(0f, 1f)
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (mode == Mode.MINI) return miniGestures.onTouchEvent(e)
         if (!dragging) return mode == Mode.FULL
         velocity?.addMovement(e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> shrink = ((e.y - downY) / stripTop()).coerceIn(0f, 1f)
+            MotionEvent.ACTION_MOVE -> follow(e)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 dragging = false
                 val speed = velocity?.run { computeCurrentVelocity(1000); yVelocity } ?: 0f

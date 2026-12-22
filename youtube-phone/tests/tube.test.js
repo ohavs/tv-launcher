@@ -103,6 +103,17 @@ const html = `<!doctype html><head></head><body><div id="header-bar"><header></h
   assert.equal(state.box.length, 4);
   assert.deepEqual([state.on, state.id, state.title, state.channel, state.dur], [true, 'bbbbbbbbbbb', 'T', 'A', 100]);
 
+  // A video refused inside the page is loaded afresh, once.
+  const refused = () => page.evaluate(() => {
+    Object.assign(document.querySelector('#movie_player'), { getVideoData: () => ({ video_id: 'ddddddddddd' }), getPlayerResponse: () => ({ playabilityStatus: { status: 'UNPLAYABLE' } }) });
+    history.pushState({}, '', '/watch?v=ddddddddddd');
+  });
+  let loads = 0; page.on('load', () => { loads++; });
+  await refused(); await page.waitForEvent('load', { timeout: 5000 });
+  await page.evaluate(() => history.pushState({}, '', '/watch?v=eeeeeeeeeee'));
+  await refused(); await page.waitForTimeout(1500);
+  assert.equal(loads, 1);
+
   // Links go to the layer they belong to.
   await page.click('#c');
   assert.deepEqual((await sent(page)).pop(), { t: 'open', url: 'https://m.youtube.com/@chan' });

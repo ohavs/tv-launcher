@@ -166,6 +166,30 @@ def pages():
     check("the results stay underneath", "/results" in (evaluate("browse", "location.href") or ""))
 
 
+def compare(order):
+    """Temporary: is the next video refused because of our request flag, or refused to this address anyway?"""
+    open_link(VIDEO)
+    until("watch", lambda s: s["video"] and s["video"]["t"] > 2, 60)
+    time.sleep(10)
+    known = ["dQw4w9WgXcQ", "E8gmARGvPlI", "9bZkp7q19f0"]
+    for flag in order:
+        for v in known:
+            print("RAW flag" if flag else "RAW none", v, ask_player(v, flag))
+    evaluate("watch", """(() => { sessionStorage.setItem = () => {}; Storage.prototype.getItem = () => null; window.__strip = false; const s = JSON.stringify;
+      JSON.stringify = function () { const r = s.apply(this, arguments); return window.__strip && typeof r === 'string' ? r.replace(/,?"isInlinePlaybackNoAd":true/, '') : r; };
+      window.__sent = []; const f = window.fetch; window.fetch = async function (a, b) { const u = String(a?.url || a);
+        const r = await f.apply(this, arguments); if (/youtubei.v1.(player|get_watch|next)/.test(u)) { let body = b?.body; try { if (!body && a?.clone) body = '(request)'; } catch (e) {}
+          window.__sent.push(u.slice(0, 70) + ' ' + r.status + ' ' + (typeof body === 'string' ? 'flag=' + body.includes('NoAd') : typeof body)); } return r; }; return 1; })()""")
+    for flag in order:
+        evaluate("watch", f"(window.__strip = {'false' if flag else 'true'}, window.__sent.length = 0, document.querySelector('#movie_player').nextVideo(), 1)")
+        time.sleep(3)
+        print("NEXT flag" if flag else "NEXT none", evaluate("watch", """(() => { const p = document.querySelector('#movie_player'); const s = p.getPlayerResponse?.()?.playabilityStatus;
+          return [location.href.slice(-30), p.getVideoData()?.video_id, s?.status, s?.reason, window.__sent]; })()"""))
+        time.sleep(4)
+        print("  after the fresh load:", json.dumps(until("watch", lambda s: s["video"] and s["video"]["t"] > 1, 30)["video"]), (evaluate("watch", "[location.href.slice(-30), window.ytInitialPlayerResponse?.playabilityStatus?.status]")))
+        evaluate("watch", """(() => { window.__sent ||= []; return 1; })()""")
+
+
 def playback():
     # Right after boot the system still changes its look, which re-creates open screens.
     shell("settings", "put", "system", "accelerometer_rotation", "0")
@@ -239,7 +263,10 @@ def playback():
     shell("settings", "put", "system", "user_rotation", "0")
     state = until("watch", lambda s: not s["fullscreen"], 6)
     check("turning back leaves fullscreen", not state["fullscreen"], state)
-    advances("after rotation", 3)
+    # A new size can make the site fetch another quality; it picks up where it was.
+    at = state["video"]["t"]
+    state = until("watch", lambda s: playing(s) and s["video"]["t"] > max(at, 5) + 2, 20)
+    check("after rotation: keeps playing", playing(state) and state["video"]["t"] > at, (at, state))
 
     session = lambda: shell("dumpsys", "media_session").split("Audio playback")[0]
     check("media session is playing", re.search(r"com\.ohav\.tube[\s\S]*?state=(PLAYING|3)", session()), session()[:1500])
@@ -270,8 +297,6 @@ def playback():
     shell("wm", "dismiss-keyguard")
     time.sleep(2)
 
-    # What YouTube answers for the video after the first one, with and without our "no inline ads" request flag.
-    print("next video, as shipped:", ask_player("P-Xmh4bw8lI", True), "| without the flag:", ask_player("P-Xmh4bw8lI", False))
     evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
     state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 25)
     check("next video plays", "dQw4w9WgXcQ" not in state["url"] and not state["video"]["paused"], state)
@@ -284,7 +309,7 @@ def playback():
 
 shell("setprop", "log.tag.Tube", "DEBUG")
 print(adb("install", "-r", APK))
-{"pages": pages, "playback": playback}[PART]()
+{"pages": pages, "playback": playback, "ab": lambda: compare([True, False]), "ba": lambda: compare([False, True])}[PART]()
 log = adb("logcat", "-d")
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(log)

@@ -259,6 +259,21 @@
     videoId = id;
     segments = [];
     post({ t: 'video', id });
+    if (document.readyState === 'complete') rescue(id);
+  };
+  // YouTube sometimes refuses a video when moving to it inside the page, yet plays it on a fresh load: try that once.
+  const rescue = (id) => {
+    let checks = 0;
+    const timer = setInterval(() => {
+      const player = api();
+      const status = player?.getVideoData?.().video_id === id && player.getPlayerResponse?.()?.playabilityStatus?.status;
+      if (id !== videoId || status === 'OK' || ++checks > 40) { clearInterval(timer); return; }
+      if (status !== 'UNPLAYABLE' && status !== 'ERROR') return;
+      clearInterval(timer);
+      if (sessionStorage.getItem('tube-rescued') === id) return;
+      sessionStorage.setItem('tube-rescued', id);
+      location.reload();
+    }, 500);
   };
   for (const name of ['pushState', 'replaceState']) {
     const original = history[name];
