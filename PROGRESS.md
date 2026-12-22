@@ -19,7 +19,11 @@
   (needs an API key); honest titles and thumbnails (DeArrow); own feed rules (words, channels, watched); Shorts limit, bedtime;
   speed / quality per channel, volume levelling; audio only + sleep timer; two subtitles at once; search in transcripts;
   "continue watching" widget; car mode.
-- Only the user can check (needs the account): cards on the real Home, like/save from a card, bell, account picture, Subs tab.
+- Released **yt-v1.0.32** (CI #32 green; `releases/latest` still v1.0.20). Not checked in CI: moving on to the next video and its sound
+  (YouTube refuses a second video there), and a real Short (a drawn stand-in was used for its floating window).
+- Only the user can check (needs the account): cards on the real Home, like/save from a card, bell, account picture, Subs tab,
+  next video with sound, a Short's floating window.
+- Leftover: remote branch `claude/tube-design` (merged) can't be deleted from the cloud session (403).
 
 ## Session before (2026-12-22, evening) — Tube: touch and the app's look
 - User (from the phone): tapping the seek bar left a preview stuck and didn't seek; grey frames around cards while scrolling;
