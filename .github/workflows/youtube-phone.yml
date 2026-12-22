@@ -13,7 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-youtube-phone-${{ github.ref }}
+  # Releases one at a time; branch checks don't wait for each other.
+  group: release-youtube-phone-${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}
   cancel-in-progress: false
 
 defaults:

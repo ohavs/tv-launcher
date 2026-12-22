@@ -17,7 +17,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density|locale|layoutDirection|uiMode"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density|locale|layoutDirection|uiMode|colorMode|fontWeightAdjustment|assetsPaths|mcc|mnc|touchscreen"
             android:exported="true"
             android:launchMode="singleTask"
             android:resizeableActivity="true"

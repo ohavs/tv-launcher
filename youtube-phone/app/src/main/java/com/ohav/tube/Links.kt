@@ -30,6 +30,8 @@ object Links {
         return uri.getQueryParameter("q")?.let(Uri::parse)?.takeIf { it.scheme == "https" || it.scheme == "http" }
     }
 
+    fun watch(id: String, seconds: Long) = "${HOME}watch?v=$id" + if (seconds > 0) "&t=${seconds}s" else ""
+
     fun isWatch(url: String) = Uri.parse(url).path == "/watch"
 
     /** An address the page asked to open, if it is one of the mobile site's own. */

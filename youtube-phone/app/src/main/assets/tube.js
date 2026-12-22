@@ -94,8 +94,8 @@
     ytm-companion-slot, ytm-rich-item-renderer:has(ad-slot-renderer), .ytp-ad-overlay-container { display: none !important; }
     html { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
     body *:not(input):not(textarea):not([contenteditable]) { -webkit-user-select: none; user-select: none; }
-    .tube-gear { flex: none; width: 48px; height: 48px; padding: 12px; border: 0; background: none; color: inherit; }
-    .tube-gear svg { width: 24px; height: 24px; display: block; fill: currentColor; }
+    .tube-settings { flex: none; width: 48px; height: 48px; padding: 12px; border: 0; background: none; color: inherit; }
+    .tube-settings svg { width: 24px; height: 24px; display: block; fill: currentColor; }
     /* The app has no top bar on the watch page: the video starts at the top. */
     html.tube-watch ytm-mobile-topbar-renderer, html.tube-watch ytm-header, html.tube-watch .ytp-unmute { display: none !important; }
     html.tube-watch .player-container.sticky-player { top: 0 !important; }
@@ -286,21 +286,21 @@
 
   // ---- what the app needs to know about the browsed page -----------------------------------------
   if (!watching) {
-    // The gear on the "You" tab, as in the app: opens the app's settings.
-    const addGear = () => {
+    // On the "You" tab, next to the site's own gear: opens this app's settings.
+    const addSettings = () => {
       const header = document.querySelector('#header-bar header');
       const wanted = /^\/(feed\/(library|you)|account)\b/.test(location.pathname);
-      const gear = header?.querySelector('.tube-gear');
-      if (!header || wanted === !!gear) return;
-      if (gear) { gear.remove(); return; }
+      const shown = header?.querySelector('.tube-settings');
+      if (!header || wanted === !!shown) return;
+      if (shown) { shown.remove(); return; }
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '0 0 24 24');
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', 'M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z');
+      path.setAttribute('d', 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z');
       svg.append(path);
       const button = document.createElement('button');
-      button.className = 'tube-gear';
-      button.setAttribute('aria-label', document.documentElement.lang.startsWith('he') || document.documentElement.lang.startsWith('iw') ? 'הגדרות' : 'Settings');
+      button.className = 'tube-settings';
+      button.setAttribute('aria-label', document.documentElement.lang.startsWith('he') || document.documentElement.lang.startsWith('iw') ? 'הגדרות Tube' : 'Tube settings');
       button.addEventListener('click', () => post({ t: 'settings' }));
       button.append(svg);
       header.append(button);
@@ -308,7 +308,7 @@
 
     let sent = '';
     setInterval(() => {
-      addGear();
+      addSettings();
       const bar = document.querySelector('ytm-pivot-bar-renderer');
       const msg = { t: 'route', bar: bar ? bar.offsetHeight : 0, pull: !location.pathname.startsWith('/shorts') };
       const key = stringify(msg);

@@ -123,6 +123,13 @@ class MainActivity : ComponentActivity() {
         val link = Links.fromIntent(intent)?.takeIf { savedInstanceState == null }
         openBrowse(link?.takeUnless(Links::isWatch) ?: savedInstanceState?.getString(STATE_URL) ?: Links.HOME)
         if (link != null && Links.isWatch(link)) openVideo(link)
+        // Android re-created the screen (font size, wallpaper colours...): carry on with the video. Not after the app
+        // was closed by the system: a video starting by itself hours later would only surprise.
+        savedInstanceState?.getString(STATE_VIDEO)?.takeIf { sameProcess }?.let {
+            openVideo(it)
+            if (savedInstanceState.getBoolean(STATE_MINI)) player.minimize()
+        }
+        sameProcess = true
 
         Playback.control = ::control
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -411,6 +418,9 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_URL, browse.url?.takeIf { Links.staysInside(Uri.parse(it)) })
+        val state = now ?: return
+        outState.putString(STATE_VIDEO, Links.watch(state.id, state.positionMs / 1000))
+        outState.putBoolean(STATE_MINI, player.mode == PlayerLayer.Mode.MINI)
     }
 
     override fun onStart() {
@@ -547,6 +557,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val TAG = "Tube"
         private const val STATE_URL = "url"
+        private const val STATE_VIDEO = "video"
+        private const val STATE_MINI = "mini"
+        private var sameProcess = false
         private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
         private const val COVER_LIMIT_MS = 8000L
         private val ORIGINS = setOf("https://m.youtube.com", "https://www.youtube.com")

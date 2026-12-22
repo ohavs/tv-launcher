@@ -111,7 +111,7 @@ const html = `<!doctype html><head></head><body><div id="header-bar"><header></h
   await home.click('#v b');
   assert.deepEqual((await sent(home)).pop(), { t: 'open', url: 'https://m.youtube.com/watch?v=ccccccccccc' });
   assert(home.url().endsWith('/feed/library'));
-  await home.click('.tube-gear');
+  await home.click('.tube-settings');
   assert.deepEqual((await sent(home)).pop(), { t: 'settings' });
   assert((await sent(home)).some((m) => m.t === 'route' && m.pull === true));
   assert.deepEqual(errors, []);

@@ -41,13 +41,17 @@ def shell(*args):
     return adb("shell", *args)
 
 
-def evaluate(role, js):
-    """Runs js in the browsed page or the player page; None while that page is not there."""
+def devtools():
     pid = shell("pidof", APP).strip()
     if not pid:
-        return None
+        return []
     adb("forward", "tcp:9333", f"localabstract:webview_devtools_remote_{pid}")
-    for page in json.load(urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10)):
+    return json.load(urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10))
+
+
+def evaluate(role, js):
+    """Runs js in the browsed page or the player page; None while that page is not there."""
+    for page in devtools():
         if page["type"] != "page":
             continue
         ws = websocket.create_connection(page["webSocketDebuggerUrl"], suppress_origin=True, timeout=20)
@@ -120,6 +124,13 @@ def ask_player(video, flag):
     }})()""")
 
 
+def trace_pauses():
+    """Records who pauses the video, when it is not us."""
+    evaluate("watch", """(() => { window.__pauses = []; const original = HTMLMediaElement.prototype.pause;
+      HTMLMediaElement.prototype.pause = function () { window.__pauses.push(new Error().stack.split('\\n').slice(2, 8).join(' < ').slice(0, 900)); return original.apply(this, arguments); };
+      document.addEventListener('pause', () => window.__pauses.push('paused'), true); return 1; })()""")
+
+
 def pages():
     shell("cmd", "uimode", "night", "yes")
     for name, url in [("home", None), ("search", "https://m.youtube.com/results?search_query=lofi+music"),
@@ -132,8 +143,8 @@ def pages():
         time.sleep(8)
         shot(name)
     check("the site follows the phone's dark mode", evaluate("browse", "matchMedia('(prefers-color-scheme: dark)').matches"))
-    check("gear on the You tab", evaluate("browse", "!!document.querySelector('.tube-gear')"))
-    evaluate("browse", "(document.querySelector('.tube-gear')?.click(), 1)")
+    check("settings button on the You tab", evaluate("browse", "!!document.querySelector('.tube-settings')"))
+    evaluate("browse", "(document.querySelector('.tube-settings')?.click(), 1)")
     time.sleep(2)
     shot("settings")
     check("settings open", "SettingsActivity" in shell("dumpsys", "activity", "activities").split("ResumedActivity")[-1][:200])
@@ -154,6 +165,7 @@ def pages():
 
 
 def playback():
+    # Right after boot the system still changes its look, which re-creates open screens.
     shell("settings", "put", "system", "accelerometer_rotation", "0")
     started = time.time()
     open_link(VIDEO)
@@ -163,19 +175,19 @@ def playback():
     no_ads("watch", state)
     if not state or not playing(state):
         shot("no-video")
-        if state and state["player"] and state["player"]["status"] == "OK":
-            check("video plays", False, state)
-        else:
+        urls = [p["url"][:150] for p in devtools() if p["type"] == "page"]
+        print("  pages:", urls, "status:", state and state["player"])
+        print("  relaunches:", [l[-200:] for l in adb("logcat", "-b", "events", "-d").splitlines() if "relaunch" in l and APP in l])
+        if any("google.com/sorry" in u for u in urls) or (state and state["player"] and state["player"]["status"] != "OK"):
             print("UNVERIFIED: YouTube did not serve the video here, playback was not checked")
+        else:
+            check("video plays", False, state)
         return
     check("starts with sound", not state["video"]["muted"])
     check("video at the top, no top bar", state["video"]["box"][1] <= 1, state["video"]["box"])
     time.sleep(4)
     shot("watch")
-    # Who pauses the video, when it is not us.
-    evaluate("watch", """(() => { window.__pauses = []; const original = HTMLMediaElement.prototype.pause;
-      HTMLMediaElement.prototype.pause = function () { window.__pauses.push(new Error().stack.split('\\n').slice(2, 8).join(' < ').slice(0, 900)); return original.apply(this, arguments); };
-      document.addEventListener('pause', () => window.__pauses.push('paused'), true); return 1; })()""")
+    trace_pauses()
 
     def advances(name, seconds=4):
         a = evaluate("watch", STATE)["video"]
@@ -206,7 +218,14 @@ def playback():
     time.sleep(1)
     shot("full-again")
 
-    evaluate("watch", "(window.__pauses.length = 0, 1)")
+    at = evaluate("watch", STATE)["video"]["t"]
+    shell("settings", "put", "system", "font_scale", "1.15")
+    time.sleep(3)
+    shell("settings", "put", "system", "font_scale", "1.0")
+    time.sleep(3)
+    state = until("watch", lambda s: playing(s) and s["video"]["t"] >= at - 3, 40)
+    check("a re-created screen carries on with the video", bool(state) and playing(state) and state["video"]["t"] >= at - 3, (at, state))
+    trace_pauses()
     shell("settings", "put", "system", "user_rotation", "1")
     state = until("watch", lambda s: s["fullscreen"], 6)
     check("turning the phone goes fullscreen", state["fullscreen"], state)
