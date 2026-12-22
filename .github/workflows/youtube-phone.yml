@@ -48,11 +48,16 @@ jobs:
           ./gradlew --no-daemon :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk tube.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs tube.apk
+          # The same app calling itself 1.0.1: the emulator updates it to the newest release for real. Never published.
+          BUILD_NUMBER=1 ./gradlew --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk first.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: youtube-phone/tube.apk
+          path: |
+            youtube-phone/tube.apk
+            youtube-phone/first.apk
 
   emulator:
     needs: build
@@ -60,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [pages, playback]
+        part: [pages, playback, app]
     steps:
       - uses: actions/checkout@v4
 
@@ -84,7 +89,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           pip install -q websocket-client pillow
-          mkdir -p smoke && python -u tests/smoke.py ${{ matrix.part }} tube.apk smoke
+          mkdir -p smoke && python -u tests/smoke.py ${{ matrix.part }} ${{ matrix.part == 'app' && 'first.apk' || 'tube.apk' }} smoke
 
       - uses: actions/upload-artifact@v4
         if: always()

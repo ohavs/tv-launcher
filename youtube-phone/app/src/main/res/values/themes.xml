@@ -4,6 +4,14 @@
     <color name="text_dim">#606060</color>
     <color name="mini">#F2F2F2</color>
     <color name="accent">#065FD4</color>
+    <color name="sheet">#FFFFFF</color>
+    <color name="line">#1A000000</color>
+    <color name="chip">#0D000000</color>
+    <color name="ripple">#1A000000</color>
+    <color name="ripple_inverse">#33FFFFFF</color>
+    <!-- On the snackbar, whose colours are the page's reversed. -->
+    <color name="accent_inverse">#3EA6FF</color>
+    <color name="red">#FF0033</color>
     <color name="icon_bg">#1B1B1F</color>
     <bool name="light_bars">true</bool>
     <style name="Theme.Tube" parent="android:Theme.Material.Light">
@@ -16,6 +24,22 @@
         <item name="android:navigationBarColor">@color/page</item>
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+    </style>
+    <style name="Sheet" parent="Theme.Tube">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.5</item>
+        <item name="android:windowAnimationStyle">@style/SheetMotion</item>
+    </style>
+    <style name="SheetMotion">
+        <item name="android:windowEnterAnimation">@anim/sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/sheet_out</item>
     </style>
     <style name="Theme.Tube.Settings">
         <item name="android:colorAccent">@color/accent</item>

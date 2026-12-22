@@ -5,6 +5,7 @@ import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -30,6 +31,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -40,7 +43,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -60,11 +62,15 @@ class MainActivity : ComponentActivity() {
     private enum class Role { BROWSE, WATCH }
 
     private lateinit var root: FrameLayout
-    private lateinit var pull: SwipeRefreshLayout
+    private lateinit var pull: PullLayout
     private lateinit var browse: WebView
     private lateinit var player: PlayerLayer
     private var watch: PlayerWebView? = null
-    private lateinit var error: TextView
+    private lateinit var error: View
+    private lateinit var errorTitle: TextView
+    private lateinit var errorText: TextView
+    /** The video whose page did not load; null when it was the browsed page. */
+    private var failedVideo: String? = null
     private lateinit var prefs: Prefs
     private val pages = HashMap<Role, JavaScriptReplyProxy>()
     private var now: NowPlaying? = null
@@ -72,6 +78,8 @@ class MainActivity : ComponentActivity() {
     private var opening: String? = null
     private var pageScrolls = false
     private var browsePlaying = false
+    /** Paused by pushing the small window off the side. */
+    private var pausedAside = false
     private var night = 0
     private var themeChanged = false
     private var signingIn = false
@@ -101,21 +109,13 @@ class MainActivity : ComponentActivity() {
         }
 
         root = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.page)) }
-        pull = SwipeRefreshLayout(this).apply {
+        pull = PullLayout(this).apply {
             setColorSchemeColors(getColor(R.color.text))
             setProgressBackgroundColorSchemeColor(getColor(R.color.mini))
             setOnRefreshListener { browse.reload() }
             setOnChildScrollUpCallback { _, _ -> browse.scrollY > 0 || pageScrolls }
         }
-        error = TextView(this).apply {
-            setText(R.string.load_failed)
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.text))
-            setBackgroundColor(getColor(R.color.page))
-            visibility = View.GONE
-            setOnClickListener { visibility = View.GONE; browse.reload() }
-        }
+        error = errorScreen().apply { visibility = View.GONE }
         player = PlayerLayer(this, playerListener)
         root.addView(pull, FrameLayout.LayoutParams(-1, -1))
         root.addView(error, FrameLayout.LayoutParams(-1, -1))
@@ -148,6 +148,28 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) checkForUpdate()
     }
 
+    private fun errorScreen() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        isClickable = true // nothing behind it can be tapped
+        setBackgroundColor(getColor(R.color.page))
+        setPadding(dp(32), dp(32), dp(32), dp(32))
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_offline)
+            imageTintList = ColorStateList.valueOf(getColor(R.color.text_dim))
+        }, LinearLayout.LayoutParams(dp(96), dp(96)))
+        fun line(size: Float, color: Int, bold: Boolean, top: Int) = label(null, size, color, bold).also {
+            it.textAlignment = View.TEXT_ALIGNMENT_CENTER
+            addView(it, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(top) })
+        }
+        errorTitle = line(20f, R.color.text, bold = true, top = 16)
+        errorText = line(14f, R.color.text_dim, bold = false, top = 8)
+        addView(pill(R.string.retry, filled = true) {
+            error.visibility = View.GONE
+            failedVideo?.let(::openVideo) ?: browse.reload()
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(24) })
+    }
+
     // ---- the two pages ---------------------------------------------------------------------------
 
     private fun openBrowse(url: String) {
@@ -172,6 +194,7 @@ class MainActivity : ComponentActivity() {
         page.onResume()
         page.forgetHistory = true
         now = null
+        pausedAside = false
         opening = url
         coverUntilPlaying(id)
         page.loadUrl(url)
@@ -232,7 +255,11 @@ class MainActivity : ComponentActivity() {
         when (m.optString("t")) {
             "ready" -> if (role == Role.WATCH) tellMode()
             "video" -> if (role == Role.WATCH) loadSegments(m.optString("id"), reply)
-            "skipped" -> Toast.makeText(this, R.string.skipped, Toast.LENGTH_SHORT).show()
+            "skipped" -> if (role == Role.WATCH && !isInPictureInPictureMode) {
+                val from = (m.optDouble("from", 0.0) * 1000).toLong()
+                val above = if (player.mode == PlayerLayer.Mode.MINI) player.barHeight else 0
+                Snack.show(root, above, R.string.skipped, R.string.undo) { control("seek", from) }
+            }
             "state" -> if (role == Role.WATCH) NowPlaying.parse(m)?.let(::onPlayback) else {
                 browsePlaying = m.optBoolean("on")
                 keepScreenOn()
@@ -248,6 +275,8 @@ class MainActivity : ComponentActivity() {
                 player.barHeight = (m.optInt("bar") * resources.displayMetrics.density).toInt()
                 pull.isEnabled = m.optBoolean("pull")
             }
+            "back" -> if (role == Role.BROWSE) { if (browse.canGoBack()) browse.goBack() else browse.loadUrl(Links.HOME) }
+            "mini" -> if (role == Role.WATCH) { leaveFullscreen(); player.minimize() }
             "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
             "share" -> {
                 val text = m.optString("text").takeIf(String::isNotBlank) ?: return
@@ -257,7 +286,7 @@ class MainActivity : ComponentActivity() {
             "voice" -> runCatching {
                 speak.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH))
             }
-            "touch" -> if (role == Role.BROWSE) pageScrolls = m.optBoolean("scrolls")
+            "touch" -> if (role == Role.BROWSE) pageScrolls = m.optBoolean("scrolls") else if (m.optBoolean("bar")) player.leaveTouchToPage()
         }
     }
 
@@ -318,6 +347,16 @@ class MainActivity : ComponentActivity() {
 
         override fun onToggle() = control(if (now?.playing == true) "pause" else "play", 0)
         override fun onClose() = closePlayer()
+
+        override fun onAside(aside: Boolean) {
+            if (aside) {
+                pausedAside = now?.playing == true
+                if (pausedAside) control("pause", 0)
+            } else if (pausedAside) {
+                pausedAside = false
+                control("play", 0)
+            }
+        }
     }
 
     private fun closePlayer() {
@@ -326,6 +365,7 @@ class MainActivity : ComponentActivity() {
         player.hide()
         now = null
         opening = null
+        pausedAside = false
         Playback.stop()
         keepScreenOn()
         watch?.apply { keepAlive = false; loadUrl("about:blank") }
@@ -459,9 +499,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val release = Updater.newer()
-                prefs.lastUpdateCheck = time
-                if (release != null) Updater.offer(this@MainActivity, release) {
-                    lifecycleScope.launch { Updater.update(this@MainActivity, release) { } }
+                // Not over a video, and not when the app has been left meanwhile; the next start asks again.
+                if (release == null) prefs.lastUpdateCheck = time
+                else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && player.mode == PlayerLayer.Mode.HIDDEN) {
+                    prefs.lastUpdateCheck = time
+                    UpdateSheet(this@MainActivity, release).show()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -547,7 +589,11 @@ class MainActivity : ComponentActivity() {
         override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
             if (!request.isForMainFrame) return
             pull.isRefreshing = false
+            failedVideo = if (role == Role.WATCH) request.url.toString() else null
             if (role == Role.WATCH) closePlayer()
+            val offline = e.errorCode in OFFLINE
+            errorTitle.setText(if (offline) R.string.offline else R.string.load_failed)
+            errorText.setText(if (offline) R.string.offline_more else R.string.load_failed_more)
             error.visibility = View.VISIBLE
         }
 
@@ -560,6 +606,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** A page of the site asked for by this app's own settings. */
+        const val ACTION_PAGE = "com.ohav.tube.PAGE"
         private const val TAG = "Tube"
         private const val STATE_URL = "url"
         private const val STATE_VIDEO = "video"
@@ -567,6 +615,7 @@ class MainActivity : ComponentActivity() {
         private var sameProcess = false
         private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
         private const val COVER_LIMIT_MS = 8000L
+        private val OFFLINE = setOf(WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO, WebViewClient.ERROR_PROXY_AUTHENTICATION)
         private val ORIGINS = setOf("https://m.youtube.com", "https://www.youtube.com")
 
         /** The phone's own browser identity without the "embedded view" markers, so YouTube serves its full mobile site. */

@@ -94,12 +94,46 @@
     ytm-companion-slot, ytm-rich-item-renderer:has(ad-slot-renderer), .ytp-ad-overlay-container { display: none !important; }
     html { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
     body *:not(input):not(textarea):not([contenteditable]) { -webkit-user-select: none; user-select: none; }
-    .tube-settings { flex: none; width: 48px; height: 48px; padding: 12px; border: 0; background: none; color: inherit; }
-    .tube-settings svg { width: 24px; height: 24px; display: block; fill: currentColor; }
+    /* A press darkens the card as in the app; no outline around it, nothing on the way to a scroll. */
+    .ytSpecTouchFeedbackShapeStroke, .ytSpecTouchFeedbackShapeHoverEffect, .ytLightTouchFeedbackShapeHoverLight { display: none !important; }
+    .ytSpecTouchFeedbackShapeDown .ytSpecTouchFeedbackShapeFill { transition: opacity 80ms linear 90ms; }
+    html.tube-scrolling .ytSpecTouchFeedbackShapeFill, html.tube-scrolling .ytLightTouchFeedbackShapeHoverOverlay { opacity: 0 !important; }
+    /* The title: up to two lines, each title in its own direction (Hebrew in an English page lost its beginning). */
+    .ytVideoMetadataViewModelTitle { -webkit-mask: none !important; mask: none !important; white-space: normal !important; max-height: none !important; }
+    .ytVideoMetadataViewModelTitle::after { display: none !important; }
+    .ytVideoMetadataViewModelTitle > span { display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+      white-space: normal !important; unicode-bidi: plaintext; text-align: left; }
+    [dir=rtl] .ytVideoMetadataViewModelTitle > span { text-align: right; }
+    /* Searching fills the screen: a magnifier, the words, an arrow that copies them up. */
+    html { --tube-page: #fff; }
+    @media (prefers-color-scheme: dark) { html { --tube-page: #0f0f0f; } }
+    .mobile-topbar-header[data-mode=searching] { background: var(--tube-page) !important; }
+    .ytSearchboxComponentMweb .ytSearchboxComponentSuggestionsContainer { position: fixed !important; inset: 48px 0 0 !important; width: auto !important;
+      margin: 0 !important; padding: 8px 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+      background: var(--tube-page) !important; overflow-y: auto !important; overscroll-behavior: contain; }
+    .ytSearchboxComponentMweb .ytSearchboxComponentSuggestionsContainer:empty { display: none !important; }
+    .ytSuggestionComponentMweb { height: 48px !important; padding: 0 16px !important; border: 0 !important; justify-content: flex-start !important; }
+    .ytSuggestionComponentMweb::before { content: ''; flex: none; width: 24px; height: 24px; margin-inline-end: 16px; background: currentColor;
+      clip-path: path('M20.9 19.5l-5.3-5.3a7 7 0 1 0-1.4 1.4l5.3 5.3 1.4-1.4zM10 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z'); }
+    .ytSuggestionComponentMweb .ytSuggestionComponentText { flex: 1 !important; min-width: 0; height: 100%; align-items: center; padding: 0 !important; }
+    .ytSuggestionComponentMweb .ytSuggestionComponentQueryBuilderButton { width: 48px !important; height: 48px !important; margin-inline-end: -12px;
+      justify-content: center !important; background: none !important; }
+    /* Pages below a tab have a back arrow where the tabs have the logo. */
+    html.tube-sub ytm-home-logo c3-icon { width: 24px !important; height: 24px !important; margin: 12px !important; padding: 0 !important; }
+    html.tube-sub ytm-home-logo * { color: inherit !important; }
+    html.tube-sub ytm-home-logo button { width: 48px !important; height: 48px !important; padding: 0 !important; }
+    html.tube-sub ytm-home-logo c3-icon span { display: block; width: 24px !important; height: 24px !important; margin: 0 !important; }
+    html.tube-sub ytm-home-logo c3-icon div { width: 24px !important; height: 24px !important; background: currentColor !important; -webkit-mask: none !important; mask: none !important;
+      clip-path: path('M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z'); }
+    html.tube-sub ytm-home-logo c3-icon div > * { display: none !important; }
+    html.tube-sub[dir=rtl] ytm-home-logo c3-icon div, html.tube-sub [dir=rtl] ytm-home-logo c3-icon div { transform: scaleX(-1); }
     /* The app has no top bar on the watch page: the video starts at the top. */
     html.tube-watch ytm-mobile-topbar-renderer, html.tube-watch ytm-header, html.tube-watch .ytp-unmute { display: none !important; }
     html.tube-watch .player-container.sticky-player { top: 0 !important; }
     html.tube-watch ytm-app { padding-top: 0 !important; }
+    .tube-min { position: absolute; top: 0; left: 0; z-index: 3; width: 48px; height: 48px; padding: 12px; border: 0; background: none; color: #fff; }
+    .tube-min::before { content: ''; display: block; width: 24px; height: 24px; background: currentColor; clip-path: path('M12 15.7L4.9 8.6l1.4-1.4 5.7 5.7 5.7-5.7 1.4 1.4z'); }
+    :fullscreen .tube-min { display: none; }
     /* Mini player and picture-in-picture, drawn smaller by the app: only the video, no controls over it. */
     html.tube-bare * { visibility: hidden !important; }
     html.tube-bare #movie_player video, html.tube-bare .caption-window, html.tube-bare .caption-window * { visibility: visible !important; }`;
@@ -110,6 +144,33 @@
     (document.head || document.documentElement).appendChild(style);
   };
   if (document.documentElement) addCss(); else document.addEventListener('readystatechange', addCss, { once: true });
+
+  // ---- touch, not mouse --------------------------------------------------------------------------
+  // After a tap the browser also plays out a mouse visit (over, move, down, up) that never leaves. The site takes it
+  // for a pointer resting there: a preview stuck over the seek bar, a grey frame around a video card.
+  let fingerAt = -1e9;
+  for (const n of ['touchstart', 'touchend']) window.addEventListener(n, () => { fingerAt = performance.now(); }, { capture: true, passive: true });
+  const fromFinger = (e) => (e.sourceCapabilities ? e.sourceCapabilities.firesTouchEvents : performance.now() - fingerAt < 1000);
+  // Presses stay: search suggestions listen to them. The seek bar and the cards have already handled the touch itself.
+  const handlesTouch = (e) => e.target instanceof Element && !!e.target.closest('yt-progress-bar, yt-lockup-view-model');
+  for (const n of ['mouseover', 'mouseenter', 'mousemove', 'mouseout', 'mouseleave', 'mousedown', 'mouseup']) {
+    const press = n === 'mousedown' || n === 'mouseup';
+    window.addEventListener(n, (e) => { if (fromFinger(e) && (!press || handlesTouch(e))) e.stopImmediatePropagation(); }, true);
+  }
+  // Some phones (a stylus, a paired mouse) say they can hover; the finger still can't.
+  const media = window.matchMedia;
+  window.matchMedia = (query) => media.call(window, String(query).replace(/\((any-)?(hover:\s*hover|pointer:\s*fine)\)/g, '(max-width: 0px)'));
+  const noHover = (rules) => {
+    for (const rule of rules) {
+      if (rule.selectorText?.includes(':hover')) rule.selectorText = rule.selectorText.replaceAll(':hover', ':active');
+      if (rule.cssRules?.length) noHover(rule.cssRules);
+    }
+  };
+  // Every <link> and <style> reports "load" (to the document, not to the window).
+  document.addEventListener('load', (e) => { try { if (e.target.sheet) noHover(e.target.sheet.cssRules); } catch (err) {} }, true);
+  // The browser takes the finger over for scrolling with a pointercancel; the site would still flash the card at the end.
+  window.addEventListener('pointerdown', () => document.documentElement.classList.remove('tube-scrolling'), true);
+  window.addEventListener('pointercancel', () => document.documentElement.classList.add('tube-scrolling'), true);
 
   // ---- layers: videos open in the player layer, everything else in the browsed page ---------------
   const isWatch = (url) => url.pathname === '/watch';
@@ -124,6 +185,16 @@
     e.preventDefault();
     e.stopImmediatePropagation();
     post({ t: 'open', url: url.href });
+  }, true);
+
+  if (!watching) window.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element)) return;
+    const back = document.documentElement.classList.contains('tube-sub') && e.target.closest('ytm-home-logo');
+    // The gear on the "You" tab opens the app's settings; the site's own are one of the rows there.
+    if (!back && !e.target.closest('header a[href="/select_site"]')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    post({ t: back ? 'back' : 'settings' });
   }, true);
 
   // Voice search with Android's own speech dialog; WebView has none.
@@ -152,6 +223,40 @@
     player.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button')?.click();
     return true;
   };
+
+  // The site drags along the seek bar with a finger, but jumps to a tapped place only for a mouse.
+  if (watching) {
+    let shown = false; // a tap on the bar's place while the controls are hidden only brings them up
+    const onBar = (e) => e.target instanceof Element && e.target.closest('.ytPlayerProgressBarDragContainer');
+    window.addEventListener('touchstart', (e) => {
+      const bar = onBar(e);
+      shown = !!bar && !!document.querySelector('#player-control-overlay.fadein');
+      if (bar) post({ t: 'touch', bar: true }); // not the start of dragging the player down
+    }, { capture: true, passive: true });
+    window.addEventListener('click', (e) => {
+      const bar = shown && e.pointerType !== 'mouse' && onBar(e);
+      const player = api();
+      if (!bar || !player?.seekTo) return;
+      const line = (bar.querySelector('.ytPlayerProgressBarProgressBar') || bar).getBoundingClientRect();
+      const range = player.getProgressState?.();
+      const start = range?.seekableStart || 0;
+      const end = range?.seekableEnd || player.getDuration?.() || 0;
+      if (end > start) player.seekTo(start + Math.min(1, Math.max(0, (e.clientX - line.left) / line.width)) * (end - start), true);
+    }, true);
+  }
+
+  // The arrow in the corner of the video that folds it into the mini player.
+  if (watching) {
+    setInterval(() => {
+      const controls = document.querySelector('player-top-controls');
+      if (!controls || controls.querySelector('.tube-min')) return;
+      const button = document.createElement('button');
+      button.className = 'tube-min';
+      button.setAttribute('aria-label', document.documentElement.lang.startsWith('he') || document.documentElement.lang.startsWith('iw') ? 'מזעור' : 'Minimize');
+      button.addEventListener('click', (e) => { e.stopPropagation(); post({ t: 'mini' }); });
+      controls.append(button);
+    }, 500);
+  }
 
   const currentId = () => {
     const id = isWatch(location) ? new URLSearchParams(location.search).get('v') : null;
@@ -247,7 +352,9 @@
   let segments = [];
   let lastSkip = { start: -1, at: 0 };
 
+  let routed = () => {};
   const onRoute = () => {
+    if (document.documentElement) routed();
     if (location.host === 'm.youtube.com' && !belongsHere(location) && history.length > 1) {
       // The site moved by itself to a page of the other layer.
       post({ t: 'open', url: location.href });
@@ -289,11 +396,12 @@
     const t = v.currentTime;
     for (const s of segments) {
       if (t >= s.start && t < s.end - 0.5) {
-        // Seeking back into a segment right after a skip lets you watch it.
-        if (lastSkip.start === s.start && Date.now() - lastSkip.at < 8000) return;
+        // Seeking back into a segment right after a skip (the notice's "undo" does) lets you watch all of it.
+        if (s.watch) return;
+        if (lastSkip.start === s.start && Date.now() - lastSkip.at < 8000) { s.watch = true; return; }
         lastSkip = { start: s.start, at: Date.now() };
         v.currentTime = Math.min(s.end, (v.duration || s.end) - 0.1);
-        post({ t: 'skipped' });
+        post({ t: 'skipped', from: s.start });
         return;
       }
     }
@@ -301,31 +409,15 @@
 
   // ---- what the app needs to know about the browsed page -----------------------------------------
   if (!watching) {
-    // On the "You" tab, next to the site's own gear: opens this app's settings.
-    const addSettings = () => {
-      const header = document.querySelector('#header-bar header');
-      const wanted = /^\/(feed\/(library|you)|account)\b/.test(location.pathname);
-      const shown = header?.querySelector('.tube-settings');
-      if (!header || wanted === !!shown) return;
-      if (shown) { shown.remove(); return; }
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z');
-      svg.append(path);
-      const button = document.createElement('button');
-      button.className = 'tube-settings';
-      button.setAttribute('aria-label', document.documentElement.lang.startsWith('he') || document.documentElement.lang.startsWith('iw') ? 'הגדרות Tube' : 'Tube settings');
-      button.addEventListener('click', () => post({ t: 'settings' }));
-      button.append(svg);
-      header.append(button);
-    };
+    const TABS = /^\/($|shorts\b|feed\/(subscriptions|library|you)\b)/;
+    const showBack = () => document.documentElement.classList.toggle('tube-sub', !TABS.test(location.pathname));
+    routed = showBack;
 
     let sent = '';
     setInterval(() => {
-      addSettings();
+      showBack();
       const bar = document.querySelector('ytm-pivot-bar-renderer');
-      const msg = { t: 'route', bar: bar ? bar.offsetHeight : 0, pull: !location.pathname.startsWith('/shorts') };
+      const msg = { t: 'route', bar: bar ? bar.offsetHeight : 0, pull: !location.pathname.startsWith('/shorts') && location.hash !== '#searching' };
       const key = stringify(msg);
       if (key !== sent) { sent = key; post(msg); }
     }, 500);

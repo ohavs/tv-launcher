@@ -1,0 +1,2 @@
+<!-- Over a video: always a light press. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#4DFFFFFF" android:radius="20dp" />

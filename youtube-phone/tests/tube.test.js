@@ -14,7 +14,11 @@ const feed = { responseContext: {}, contents: { list: [
   { itemSectionRenderer: { contents: [{ adSlotRenderer: {} }, { videoWithContextRenderer: { id: 2 } }] } },
   { itemSectionRenderer: { contents: [] } },
 ] }, entries: [{ command: { reelWatchEndpoint: { adClientParams: { isAd: true } } } }, { command: { reelWatchEndpoint: { videoId: 'x' } } }] };
-const html = `<!doctype html><head></head><body><div id="header-bar"><header></header></div><ad-slot-renderer>AD</ad-slot-renderer>
+const html = `<!doctype html><head><style>.card:hover .in { color: red } @media all { .x:hover, .y { color: blue } }</style></head><body style="margin:0">
+<div id="header-bar"><header><ytm-home-logo style="display:block"><button>logo</button></ytm-home-logo><a id="gear" href="/select_site">gear</a></header></div>
+<yt-lockup-view-model id="card" style="display:block;height:40px">card</yt-lockup-view-model><div id="suggestion" style="height:40px">suggestion</div>
+<div id="player-control-overlay"><player-top-controls style="display:block;position:relative;height:48px"></player-top-controls>
+<yt-progress-bar style="display:block"><div class="ytPlayerProgressBarDragContainer" style="height:44px;padding:0 20px"><div class="ytPlayerProgressBarProgressBar" style="height:44px">bar</div></div></yt-progress-bar></div><ad-slot-renderer>AD</ad-slot-renderer>
 <div style="transform:scale(.5);opacity:.99"><div id="movie_player" style="position:relative;height:200px"><video style="height:200px"></video></div></div>
 <a id="v" href="/watch?v=ccccccccccc"><b>video</b></a> <a id="c" href="/@chan">chan</a>
 <script>var ytInitialPlayerResponse = ${JSON.stringify(player)}; var ytInitialData = ${JSON.stringify(feed)};</script></body>`;
@@ -23,7 +27,7 @@ const html = `<!doctype html><head></head><body><div id="header-bar"><header></h
   const browser = await chromium.launch();
   const errors = [];
   const open = async (role, url) => {
-  const page = await browser.newPage({ viewport: { width: 400, height: 850 } });
+  const page = await browser.newPage({ viewport: { width: 400, height: 850 }, hasTouch: true, isMobile: true });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', (r) => (r.request().url().includes('/youtubei/')
     ? r.fulfill({ json: r.request().url().includes('get_watch') ? [{ playerResponse: player }, { watchNextResponse: feed }] : player })
@@ -66,9 +70,40 @@ const html = `<!doctype html><head></head><body><div id="header-bar"><header></h
     Object.defineProperties(v, { paused: { value: false }, duration: { value: 100 }, currentTime: { get: () => now, set: (t) => { now = t; } } });
     v.dispatchEvent(new Event('timeupdate')); const first = now;
     now = 12; v.dispatchEvent(new Event('timeupdate'));
+    const later = Date.now() + 9000; const real = Date.now; Date.now = () => later; // and stays allowed until its end
+    now = 19; v.dispatchEvent(new Event('timeupdate')); Date.now = real;
     return [first, now];
   });
-  assert.deepEqual(at, [20, 12]);
+  assert.deepEqual(at, [20, 19]);
+  assert((await sent(page)).some((m) => m.t === 'skipped' && m.from === 10));
+
+  // A finger is not a mouse: no hover, and only the seek bar and the cards are spared the emulated press.
+  const heard = async (p, selector) => {
+    await p.evaluate((q) => { window.heard = []; const n = document.querySelector(q);
+      for (const e of ['mouseover', 'mouseenter', 'mousemove', 'mousedown', 'mouseup', 'mouseleave', 'click']) n.addEventListener(e, () => window.heard.push(e)); }, selector);
+    await p.tap(selector);
+    return p.evaluate(() => window.heard);
+  };
+  assert.deepEqual(await heard(page, '#card'), ['click']);
+  assert.deepEqual(await heard(page, '#suggestion'), ['mousedown', 'mouseup', 'click']);
+  assert.deepEqual(await page.evaluate(() => [matchMedia('(hover: hover)').matches, matchMedia('(any-pointer:fine)').matches, matchMedia('(min-width: 1px)').matches]), [false, false, true]);
+  assert.equal(await page.evaluate(() => { const all = (rules) => [...rules].map((x) => (x.selectorText || '') + (x.cssRules ? all(x.cssRules) : '')).join(' ');
+    return [...document.styleSheets].map((x) => all(x.cssRules)).join(' ').includes(':hover'); }), false);
+  const scrolling = (type) => page.evaluate((t) => { document.body.dispatchEvent(new PointerEvent(t, { bubbles: true })); return document.documentElement.classList.contains('tube-scrolling'); }, type);
+  assert.deepEqual([await scrolling('pointercancel'), await scrolling('pointerdown')], [true, false]);
+
+  // Tapping the seek bar jumps there, but only once the controls are on screen.
+  const jump = async (shown) => {
+    await page.evaluate((on) => { window.jumps = []; document.querySelector('#player-control-overlay').classList.toggle('fadein', on);
+      Object.assign(document.querySelector('#movie_player'), { seekTo: (t) => window.jumps.push(Math.round(t)), getProgressState: () => ({ seekableStart: 0, seekableEnd: 200 }) }); }, shown);
+    const b = await page.locator('.ytPlayerProgressBarProgressBar').boundingBox();
+    await page.touchscreen.tap(b.x + b.width * 0.75, b.y + b.height / 2);
+    return page.evaluate(() => window.jumps);
+  };
+  assert.deepEqual([await jump(false), await jump(true)], [[], [150]]);
+  assert((await sent(page)).some((m) => m.t === 'touch' && m.bar));
+  await page.tap('.tube-min');
+  assert.deepEqual((await sent(page)).pop(), { t: 'mini' });
 
   // Mini player / picture-in-picture: nothing but the video is drawn, and nothing in the page moves.
   const look = () => page.evaluate(() => { const v = document.querySelector('video'); return [JSON.stringify(v.getBoundingClientRect()), getComputedStyle(v).visibility, getComputedStyle(document.querySelector('#v')).visibility]; });
@@ -122,9 +157,15 @@ const html = `<!doctype html><head></head><body><div id="header-bar"><header></h
   await home.click('#v b');
   assert.deepEqual((await sent(home)).pop(), { t: 'open', url: 'https://m.youtube.com/watch?v=ccccccccccc' });
   assert(home.url().endsWith('/feed/library'));
-  await home.click('.tube-settings');
+  await home.tap('#gear');
   assert.deepEqual((await sent(home)).pop(), { t: 'settings' });
-  assert((await sent(home)).some((m) => m.t === 'route' && m.pull === true));
+  // The logo is a back arrow on pages below the tabs, and only there.
+  await home.tap('ytm-home-logo');
+  assert(!(await sent(home)).some((m) => m.t === 'back'));
+  await home.evaluate(() => history.pushState({}, '', '/@chan'));
+  await home.tap('ytm-home-logo');
+  assert.deepEqual((await sent(home)).filter((m) => m.t !== 'route').pop(), { t: 'back' });
+  await home.waitForFunction(() => window.sent.some((m) => { const x = JSON.parse(m); return x.t === 'route' && x.pull === true; }), null, { timeout: 5000 });
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('ok');

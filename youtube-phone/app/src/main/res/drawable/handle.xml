@@ -1,0 +1,5 @@
+<!-- Tab at the right edge of the screen; the view is flipped for the left one. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#CC1F1F1F" />
+    <corners android:topLeftRadius="12dp" android:bottomLeftRadius="12dp" />
+</shape>

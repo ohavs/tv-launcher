@@ -1,15 +1,9 @@
 package com.ohav.tube
 
-import android.app.Activity
-import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.net.Uri
-import android.provider.Settings
-import android.widget.Toast
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -51,31 +45,15 @@ object Updater {
         }
     }
 
-    fun offer(activity: Activity, release: Release, onAccept: () -> Unit) {
-        AlertDialog.Builder(activity)
-            .setMessage(activity.getString(R.string.update_available, release.versionName))
-            .setPositiveButton(R.string.update_now) { _, _ -> onAccept() }
-            .setNegativeButton(R.string.later, null)
-            .show()
-    }
+    /** Told how an install ended without replacing the app: null = declined, else Android's reason. */
+    var onInstallResult: ((error: String?) -> Unit)? = null
+
+    fun allowed(context: Context) = context.packageManager.canRequestPackageInstalls()
 
     /** Downloads and hands the APK to Android's installer, which asks the user and checks the signature. */
-    suspend fun update(activity: Activity, release: Release, onProgress: (Int) -> Unit) {
-        if (!activity.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(activity, R.string.allow_installs, Toast.LENGTH_LONG).show()
-            activity.startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))
-            )
-            return
-        }
-        try {
-            val apk = download(activity, release, onProgress)
-            withContext(Dispatchers.IO) { install(activity, apk) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Toast.makeText(activity, activity.getString(R.string.update_failed, e.message), Toast.LENGTH_LONG).show()
-        }
+    suspend fun update(context: Context, release: Release, onProgress: (Int) -> Unit) {
+        val apk = download(context, release, onProgress)
+        withContext(Dispatchers.IO) { install(context.applicationContext, apk) }
     }
 
     private suspend fun download(context: Context, r: Release, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {

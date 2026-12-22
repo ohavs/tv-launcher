@@ -40,6 +40,7 @@ object Links {
     /** The page for a tapped or shared YouTube link; null when there is none (plain launch). */
     fun fromIntent(intent: Intent): String? = when (intent.action) {
         Intent.ACTION_VIEW -> intent.data?.let(::toMobile)
+        MainActivity.ACTION_PAGE -> intent.data?.takeIf(::staysInside)?.toString()
         Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             ?.let { URL_IN_TEXT.find(it)?.value }?.let { toMobile(Uri.parse(it)) }
         else -> null

@@ -4,5 +4,11 @@
     <color name="text_dim">#AAAAAA</color>
     <color name="mini">#212121</color>
     <color name="accent">#3EA6FF</color>
+    <color name="sheet">#212121</color>
+    <color name="line">#33FFFFFF</color>
+    <color name="chip">#1AFFFFFF</color>
+    <color name="ripple">#33FFFFFF</color>
+    <color name="ripple_inverse">#33000000</color>
+    <color name="accent_inverse">#065FD4</color>
     <bool name="light_bars">false</bool>
 </resources>

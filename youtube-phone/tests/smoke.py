@@ -1,10 +1,11 @@
 """Installs tube.apk on a running emulator and checks it from inside its pages.
 
-pages:    every kind of page opens, the script runs on it, no ads are left in the data.
-playback: sound, mini player, fullscreen by rotation, picture-in-picture, background, media controls.
+pages:    every kind of page opens, the script runs on it, no ads are left in the data, scrolling lights nothing up.
+playback: sound, seek bar, mini player, fullscreen by rotation, picture-in-picture, background, media controls.
+app:      the app's own screens: settings, no connection, and a real update from an APK that calls itself 1.0.1.
 Fails when the app misbehaves. When YouTube refuses to play to a data-centre address (it may ask
 "are you a robot?") the playback checks can't run; that is printed as UNVERIFIED.
-Usage: python tests/smoke.py pages|playback tube.apk <output dir>      (needs adb, websocket-client, pillow)
+Usage: python tests/smoke.py pages|playback|app tube.apk <output dir>      (needs adb, websocket-client, pillow)
 SHOTS=1 also prints small screenshots into the log as base64 lines (@@name@@...).
 """
 import base64
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import xml.etree.ElementTree as ET
 
 import websocket
 from PIL import Image
@@ -108,6 +110,63 @@ def open_link(url=None):
     shell("am", "start", "-W", *(["-a", "android.intent.action.VIEW", "-d", url] if url else []), "-n", APP + "/.MainActivity")
 
 
+def screen():
+    """Size in px, px per dp, and where the app's area starts (below the status bar) and ends (above the navigation bar)."""
+    size = [int(n) for n in re.search(r"(\d+)x(\d+)", shell("wm", "size")).groups()]
+    density = int(re.findall(r"\d+", shell("wm", "density"))[0]) / 160
+    windows = shell("dumpsys", "window")
+    top = re.search(r"type=statusBars[^\n]*?frame=\[0,0\]\[\d+,(\d+)\]", windows)
+    bottom = re.search(r"type=navigationBars[^\n]*?frame=\[0,(\d+)\]\[\d+,\d+\]", windows)
+    return size, density, int(top.group(1)) if top else int(24 * density), int(bottom.group(1)) if bottom else size[1]
+
+
+def tap(x, y):
+    shell("input", "tap", str(int(x)), str(int(y)))
+
+
+def tap_in_page(role, selector, across=0.5):
+    """A finger on the middle of an element (or a part of the way across it)."""
+    box = evaluate(role, f"(() => {{ const r = document.querySelector({json.dumps(selector)})?.getBoundingClientRect(); return r && r.width ? [r.left, r.top, r.width, r.height] : null; }})()")
+    if not box:
+        return False
+    _, density, top, _ = screen()
+    tap((box[0] + box[2] * across) * density, top + (box[1] + box[3] / 2) * density)
+    return True
+
+
+def views():
+    """What Android itself has on screen: [(text or description, [left, top, right, bottom])]."""
+    shell("uiautomator", "dump", "/sdcard/ui.xml")
+    try:
+        tree = ET.fromstring(shell("cat", "/sdcard/ui.xml"))
+    except ET.ParseError:
+        return []
+    return [(n.get("text") or n.get("content-desc") or "", [int(v) for v in re.findall(r"\d+", n.get("bounds"))]) for n in tree.iter("node")]
+
+
+def see(text, seconds=20):
+    """The place of a view whose text matches, waiting for it; None when it does not come."""
+    end = time.time() + seconds
+    while time.time() < end:
+        found = [box for t, box in views() if re.search(text, t)]
+        if found:
+            return found[0]
+        time.sleep(0.5)
+    return None
+
+
+def press(text, seconds=20):
+    box = see(text, seconds)
+    check(f"on screen: {text}", box, [t for t, _ in views() if t][:40])
+    if box:
+        tap((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+        time.sleep(1)
+
+
+def on_top():
+    return shell("dumpsys", "activity", "activities").split("ResumedActivity")[-1][:200]
+
+
 def no_ads(name, state):
     p = (state or {}).get("player") or {}
     left = {k: v for k, v in p.items() if k != "status" and v}
@@ -133,12 +192,44 @@ def pages():
         time.sleep(8)
         shot(name)
     check("the site follows the phone's dark mode", evaluate("browse", "matchMedia('(prefers-color-scheme: dark)').matches"))
-    check("settings button on the You tab", evaluate("browse", "!!document.querySelector('.tube-settings')"))
-    evaluate("browse", "(document.querySelector('.tube-settings')?.click(), 1)")
-    time.sleep(2)
-    shot("settings")
-    check("settings open", "SettingsActivity" in shell("dumpsys", "activity", "activities").split("ResumedActivity")[-1][:200])
-    shell("input", "keyevent", "BACK")
+
+    # Scrolling with the finger on a card lights nothing up: no frame, no grey background.
+    open_link("https://m.youtube.com/@LofiGirl/videos")
+    until("browse", lambda s: "/videos" in s["url"])
+    for _ in range(20):
+        if evaluate("browse", "document.querySelectorAll('.ytSpecTouchFeedbackShapeFill').length") > 5:
+            break
+        time.sleep(1)
+    evaluate("browse", """(() => { window.__lit = [0, 0, 0]; const seen = (n) => { const r = n.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 200; };
+      const look = () => { window.__lit[0]++; for (const n of document.querySelectorAll('.ytSpecTouchFeedbackShapeFill, .ytSpecTouchFeedbackShapeStroke')) {
+        if (!seen(n)) continue; window.__lit[1]++; const c = getComputedStyle(n); if (c.display !== 'none' && c.opacity > 0.01) window.__lit[2]++; } requestAnimationFrame(look); }; look(); return 1; })()""")
+    size, _, _, _ = screen()
+    for _ in range(3):
+        shell("input", "swipe", str(size[0] // 2), str(size[1] * 7 // 10), str(size[0] // 2), str(size[1] * 4 // 10), "300")
+        time.sleep(0.7)
+    lit = evaluate("browse", "window.__lit") or [0, 0, 0]
+    check("scrolling lights up no card", lit[1] > 0 and lit[2] == 0, f"frames, cards looked at, lit: {lit}")
+    shot("scrolled")
+
+    # Searching by hand, and back with the arrow.
+    open_link("https://m.youtube.com/")
+    until("browse", lambda s: s["url"].endswith("m.youtube.com/"))
+    time.sleep(3)
+    if tap_in_page("browse", ".mobile-topbar-header-content button[aria-label*=earch], header button[aria-label*=earch]"):
+        time.sleep(2)
+        shell("input", "text", "lofi")
+        time.sleep(3)
+        shot("suggestions")
+        check("tapped a suggestion", tap_in_page("browse", ".ytSuggestionComponentMweb"))
+        state = until("browse", lambda s: "/results" in s["url"], 15)
+        check("a tapped suggestion searches", "/results" in state["url"], state["url"])
+        time.sleep(3)
+        shot("back-arrow")
+        tap_in_page("browse", "ytm-home-logo")
+        state = until("browse", lambda s: "/results" not in s["url"], 10)
+        check("the back arrow goes back", "/results" not in state["url"], state["url"])
+    else:
+        check("search button", False)
 
     # Tapping a result opens the player layer; the results stay underneath.
     open_link("https://m.youtube.com/results?search_query=lofi+music")
@@ -190,23 +281,78 @@ def playback():
             shell("cmd", "media_session", "dispatch", "play")
             until("watch", lambda s: not s["video"]["paused"], 5)
 
-    size = [int(n) for n in re.search(r"(\d+)x(\d+)", shell("wm", "size")).groups()]
-    middle = str(size[0] // 2)
-    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "2000")
+    size, density, top, bottom = screen()
+    controls = lambda: evaluate("watch", """(() => { const p = document.querySelector('[class*=ytPlayerStoryboardHost]'); return {shown: !!document.querySelector('#player-control-overlay.fadein'),
+      preview: !!p?.checkVisibility({opacityProperty: true, visibilityProperty: true}), t: document.querySelector('#movie_player video').currentTime, dur: document.querySelector('#movie_player video').duration}; })()""")
+
+    def show_controls():
+        for _ in range(4):
+            if controls()["shown"]:
+                return
+            tap(size[0] // 2, top + 60 * density)
+            time.sleep(0.8)
+
+    show_controls()
+    shot("controls")
+    check("tapped the seek bar", tap_in_page("watch", ".ytPlayerProgressBarProgressBar", 0.7))
+    time.sleep(1.5)
+    state = controls()
+    check("a tap on the seek bar jumps there", abs(state["t"] / state["dur"] - 0.7) < 0.04, state)
+    time.sleep(3.5)
+    check("no preview stays over the video", not controls()["preview"], controls())
+    shot("seeked")
+    show_controls()
+    box = evaluate("watch", "(() => { const r = document.querySelector('.ytPlayerProgressBarProgressBar').getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()")
+    y = str(int(top + box[1] * density))
+    shell("input", "swipe", str(int((box[0] + box[2] * 0.7) * density)), y, str(int((box[0] + box[2] * 0.2) * density)), y, "900")
+    time.sleep(1.5)
+    state = controls()
+    check("dragging along the seek bar", state["t"] / state["dur"] < 0.5 and not state["preview"], state)
+    advances("after seeking")
+
+    # The mini player: where PlayerLayer.home() puts it.
+    bar = (evaluate("browse", "document.querySelector('ytm-pivot-bar-renderer')?.offsetHeight || 0") or 0) * density
+    gap, w = 12 * density, max(size[0] / 2, 196 * density)
+    h = w * 9 / 16
+    right, low = size[0] - gap - w / 2, bottom - bar - gap - h / 2
+    show_controls()
+    check("arrow in the corner of the video", tap_in_page("watch", ".tube-min"))
     state = until("watch", lambda s: s["bare"], 5)
-    check("dragged down to the mini player", state["bare"], state)
+    check("the arrow folds it into the mini player", state["bare"], state)
     advances("mini player")
     shot("mini")
-    print("mini video box", (evaluate("watch", STATE) or NOTHING)["video"]["box"])
-    bar = evaluate("browse", "document.querySelector('ytm-pivot-bar-renderer')?.offsetHeight || 0") or 0
-    density = int(re.findall(r"\d+", shell("wm", "density"))[0]) / 160
-    window = re.search(r"mAppBounds=Rect\(\d+, \d+ - \d+, (\d+)\)", shell("dumpsys", "window"))
-    bottom = int(window.group(1)) if window else size[1]
-    shell("input", "tap", str(size[0] // 5), str(int(bottom - (bar + 30) * density)))
+    print("mini video box", (evaluate("watch", STATE) or NOTHING)["video"]["box"], "window at", [right, low, w, h])
+    drag = lambda x1, y1, x2, y2: (shell("input", "swipe", *[str(int(v)) for v in (x1, y1, x2, y2)], "700"), time.sleep(1))
+    drag(right, low, gap + w / 2, top + 48 * density + gap + h / 2)
+    shot("mini-corner")
+    left, high = gap + w / 2, top + 48 * density + gap + h / 2
+    shell(f"input tap {int(left)} {int(high)}; input tap {int(left)} {int(high)}")
+    time.sleep(1)
+    shot("mini-large")
+    shell(f"input tap {int(left)} {int(high)}; input tap {int(left)} {int(high)}")
+    time.sleep(1)
+    check("resizing leaves it small", (evaluate("watch", STATE) or NOTHING)["bare"])
+    drag(left, high, right, low)
+    drag(right, low, size[0] - 4, low)
+    state = until("watch", lambda s: s["video"]["paused"], 5)
+    shot("mini-aside")
+    check("pushed off the side: pauses", state["video"]["paused"], state)
+    tap(size[0] - 12 * density, low)
+    state = until("watch", lambda s: not s["video"]["paused"], 5)
+    check("pulled back: plays on", not state["video"]["paused"] and state["bare"], state)
+    time.sleep(1)
+    tap(right, low)
     state = until("watch", lambda s: not s["bare"], 5)
     check("tapped back to full size", not state["bare"], state)
     time.sleep(1)
     shot("full-again")
+    middle = str(size[0] // 2)
+    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "1500")
+    state = until("watch", lambda s: s["bare"], 5)
+    check("dragged down to the mini player", state["bare"], state)
+    time.sleep(1)
+    tap(right, low)
+    until("watch", lambda s: not s["bare"], 5)
 
     at = evaluate("watch", STATE)["video"]["t"]
     shell("settings", "put", "system", "font_scale", "1.15")
@@ -262,6 +408,19 @@ def playback():
     shell("wm", "dismiss-keyguard")
     time.sleep(2)
 
+    next_video(playing)
+    # X puts the player away.
+    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "1500")
+    until("watch", lambda s: s["bare"], 5)
+    time.sleep(1)
+    tap(size[0] - gap - 24 * density, bottom - bar - gap - h + 24 * density)
+    time.sleep(3)
+    left_over = evaluate("watch", "location.href")
+    shot("closed")
+    check("X closes the player", not left_over and "com.ohav.tube" not in shell("dumpsys", "media_session").split("Audio playback")[0].split("Sessions Stack")[-1], left_over)
+
+
+def next_video(playing):
     evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
     state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 25)
     shot("next")
@@ -278,9 +437,108 @@ def playback():
     check("next video has no ad", not state["adShowing"])
 
 
+def app():
+    """APK is this version built as 1.0.1, so the newest release on GitHub is an update for it."""
+    version = lambda: int(re.search(r"versionCode=(\d+)", shell("dumpsys", "package", APP)).group(1))
+    shell("cmd", "uimode", "night", "yes")
+    open_link()
+    until("browse", lambda s: s["title"])
+    offer = see(r"Update available", 25)
+    time.sleep(1)
+    shot("offer")
+    if not offer:
+        print("UNVERIFIED: GitHub did not answer the update check on launch (addresses of data centres share a limit)")
+    else:
+        press("Later")
+        check("the panel closes", not see("Update available", 2))
+
+    open_link("https://m.youtube.com/feed/library")
+    until("browse", lambda s: "/feed/library" in s["url"] and s["title"])
+    for _ in range(15):
+        if evaluate("browse", "!!document.querySelector('header a[href=\"/select_site\"]')"):
+            break
+        time.sleep(1)
+    time.sleep(2)
+    check("gear on the You tab", tap_in_page("browse", 'header a[href="/select_site"]'))
+    time.sleep(2)
+    check("the gear opens the settings", "SettingsActivity" in on_top(), on_top())
+    shot("settings")
+    press("When leaving during a video")
+    shot("choices")
+    press("Pause")
+    check("the choice shows in its row", see("^Pause$", 5))
+    press("Skip sponsor segments")
+    shot("settings-changed")
+    shell("cmd", "uimode", "night", "no")
+    time.sleep(3)
+    shot("settings-light")
+    press("When leaving during a video")
+    shot("choices-light")
+    shell("input", "keyevent", "BACK")
+    shell("cmd", "locale", "set-app-locales", APP, "--locales", "he-IL")
+    shell("cmd", "uimode", "night", "yes")
+    time.sleep(3)
+    shot("settings-he")
+    press("ביציאה באמצע סרטון")
+    shot("choices-he")
+    shell("input", "keyevent", "BACK")
+    press("הגדרות YouTube")
+    state = until("browse", lambda s: "select_site" in s["url"], 20)
+    check("YouTube's own settings open in the app", "select_site" in state["url"], state["url"])
+    time.sleep(3)
+    shot("site-settings-he")
+
+    shell("cmd", "connectivity", "airplane-mode", "enable")
+    time.sleep(3)
+    open_link("https://m.youtube.com/@LofiGirl")
+    check("no connection is told", see("אין חיבור לאינטרנט", 30))
+    shot("offline-he")
+    shell("cmd", "connectivity", "airplane-mode", "disable")
+    time.sleep(12)
+    press("ניסיון חוזר")
+    state = until("browse", lambda s: "@LofiGirl" in s["url"] and s["title"], 30)
+    check("trying again loads the page", "@LofiGirl" in state["url"], state["url"])
+    time.sleep(4)
+    shot("channel-he")
+
+    # A real update, first without the permission, then declined, then accepted.
+    shell("am", "start", "-W", "-n", APP + "/.SettingsActivity")
+    press("בדוק עדכונים")
+    if not see("יש עדכון", 25):
+        shot("update-he")
+        print("UNVERIFIED: GitHub did not answer the update check:", [t for t, _ in views() if t])
+        return
+    shot("update-he")
+    press("^עדכן$")
+    time.sleep(2)
+    check("asks for the permission to install", APP not in on_top(), on_top())
+    shell("appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
+    shell("input", "keyevent", "BACK")
+    time.sleep(0.7)
+    shot("downloading-he")
+    button = see(r"^(Update|עדכון|עדכן)$", 40)
+    time.sleep(1)
+    shot("installer")
+    check("Android's installer asks", button and "PackageInstaller" in on_top(), on_top())
+    shell("input", "keyevent", "BACK")
+    check("declined: the button is back", see("^עדכן$", 10))
+    time.sleep(1)
+    shot("declined-he")
+    press("^עדכן$")
+    end = time.time() + 40
+    while time.time() < end and "PackageInstaller" not in on_top():
+        time.sleep(1)
+    press(r"^(Update|עדכון|עדכן)$")
+    end = time.time() + 40
+    while time.time() < end and version() == 1:
+        time.sleep(1)
+    print("  version is now", version())
+    check("the update is installed", version() > 1)
+
+
 shell("setprop", "log.tag.Tube", "DEBUG")
 print(adb("install", "-r", APK))
-{"pages": pages, "playback": playback}[PART]()
+{"pages": pages, "playback": playback, "app": app}[PART]()
 log = adb("logcat", "-d")
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(log)

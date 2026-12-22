@@ -17,7 +17,8 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> Unit
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                val declined = status == PackageInstaller.STATUS_FAILURE_ABORTED
+                Updater.onInstallResult?.invoke(if (declined) null else msg) ?: Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
         }
     }
