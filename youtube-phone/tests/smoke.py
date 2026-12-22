@@ -53,7 +53,7 @@ def evaluate(role, js):
         ws = websocket.create_connection(page["webSocketDebuggerUrl"], suppress_origin=True, timeout=20)
         try:
             ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {
-                "expression": f"window.__tube === '{role}' ? {js} : undefined", "returnByValue": True, "userGesture": True}}))
+                "expression": f"window.__tube === '{role}' ? {js} : undefined", "returnByValue": True, "awaitPromise": True, "userGesture": True}}))
             while True:
                 msg = json.loads(ws.recv())
                 if msg.get("id") == 1:
@@ -108,6 +108,18 @@ def no_ads(name, state):
     check(f"{name}: no ads in the data", not left and not (state or {}).get("adShowing"), left)
 
 
+def ask_player(video, flag):
+    return evaluate("watch", f"""(async () => {{
+      const body = JSON.parse(JSON.stringify({{ context: window.ytcfg.get('INNERTUBE_CONTEXT'), videoId: '{video}',
+        playbackContext: {{ contentPlaybackContext: {{ signatureTimestamp: window.ytcfg.get('STS'){', isInlinePlaybackNoAd: true' if flag else ''} }} }} }}));
+      const text = JSON.stringify(body);
+      const sent = {'text' if flag else "text.replace('\"isInlinePlaybackNoAd\":true', '\"x\":1').replace(',\"x\":1', '')"};
+      const r = await fetch('/youtubei/v1/player?prettyPrint=false', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: sent }});
+      const j = await r.json();
+      return [r.status, sent.includes('NoAd'), j.playabilityStatus?.status, j.playabilityStatus?.reason, !!j.streamingData];
+    }})()""")
+
+
 def pages():
     for name, url in [("home", None), ("search", "https://m.youtube.com/results?search_query=lofi+music"),
                       ("channel", "https://m.youtube.com/@LofiGirl"), ("you", "https://m.youtube.com/feed/library")]:
@@ -116,7 +128,7 @@ def pages():
         state = until("browse", lambda s: path in s["url"] and s["title"])
         check(f"{name}: page and script", bool(state) and state["bridge"] and path in state["url"], state)
         no_ads(name, state)
-        time.sleep(4)
+        time.sleep(8)
         shot(name)
     check("gear on the You tab", evaluate("browse", "!!document.querySelector('.tube-gear')"))
     evaluate("browse", "(document.querySelector('.tube-gear')?.click(), 1)")
@@ -158,16 +170,25 @@ def playback():
     check("video at the top, no top bar", state["video"]["box"][1] <= 1, state["video"]["box"])
     time.sleep(4)
     shot("watch")
+    # Who pauses the video, when it is not us.
+    evaluate("watch", """(() => { window.__pauses = []; const original = HTMLMediaElement.prototype.pause;
+      HTMLMediaElement.prototype.pause = function () { window.__pauses.push(new Error().stack.split('\\n').slice(2, 8).join(' < ').slice(0, 900)); return original.apply(this, arguments); };
+      document.addEventListener('pause', () => window.__pauses.push('paused'), true); return 1; })()""")
 
     def advances(name, seconds=4):
         a = evaluate("watch", STATE)["video"]
         time.sleep(seconds)
         b = evaluate("watch", STATE)["video"]
-        check(f"{name}: keeps playing", b["t"] - a["t"] > seconds * 0.5 and not b["paused"], (a, b))
+        ok = b["t"] - a["t"] > seconds * 0.5 and not b["paused"]
+        check(f"{name}: keeps playing", ok, (a, b))
+        if not ok:
+            print("  pauses:", evaluate("watch", "window.__pauses.splice(0)"))
+            shell("cmd", "media_session", "dispatch", "play")
+            until("watch", lambda s: not s["video"]["paused"], 5)
 
     size = [int(n) for n in re.search(r"(\d+)x(\d+)", shell("wm", "size")).groups()]
     middle = str(size[0] // 2)
-    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "250")
+    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "500")
     state = until("watch", lambda s: s["bare"], 5)
     check("dragged down to the mini player", state["bare"], state)
     advances("mini player")
@@ -183,9 +204,14 @@ def playback():
     time.sleep(1)
     shot("full-again")
 
+    evaluate("watch", "(window.__pauses.length = 0, 1)")
     shell("settings", "put", "system", "user_rotation", "1")
     state = until("watch", lambda s: s["fullscreen"], 6)
     check("turning the phone goes fullscreen", state["fullscreen"], state)
+    if not state["fullscreen"]:
+        print("  buttons:", evaluate("watch", """[...document.querySelectorAll('#player-container-id button, #player-control-container button, ytm-app button')]
+          .slice(0, 25).map((b) => b.className.slice(0, 70) + ' | ' + (b.getAttribute('aria-label') || ''))"""))
+    time.sleep(2)
     shot("rotated")
     shell("settings", "put", "system", "user_rotation", "0")
     state = until("watch", lambda s: not s["fullscreen"], 6)
@@ -221,9 +247,13 @@ def playback():
     shell("wm", "dismiss-keyguard")
     time.sleep(2)
 
+    # What YouTube answers for the video after the first one, with and without our "no inline ads" request flag.
+    print("next video, as shipped:", ask_player("P-Xmh4bw8lI", True), "| without the flag:", ask_player("P-Xmh4bw8lI", False))
     evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
     state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 25)
     check("next video plays", state and "dQw4w9WgXcQ" not in state["url"] and not state["video"]["paused"], state)
+    print("  answer:", evaluate("watch", """(() => { const s = document.querySelector('#movie_player').getPlayerResponse?.()?.playabilityStatus;
+      return s && [s.status, s.reason, JSON.stringify(s.errorScreen || '').slice(0, 300)]; })()"""), "pauses:", evaluate("watch", "window.__pauses"))
     check("next video has sound", not state["video"]["muted"])
     check("next video has no ad", not state["adShowing"])
     shot("next")

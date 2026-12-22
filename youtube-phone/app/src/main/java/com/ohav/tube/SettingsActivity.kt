@@ -1,10 +1,13 @@
 package com.ohav.tube
 
+import android.content.res.ColorStateList
 import android.os.Bundle
-import android.widget.Button
+import android.view.Gravity
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -12,17 +15,22 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Opened by long-pressing the app icon → Settings. */
+/** Opened by the gear on the "You" tab, or by long-pressing the app icon → Settings. */
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = Prefs(this)
-        val pad = (20 * resources.displayMetrics.density).toInt()
         val status = TextView(this).apply {
             text = getString(R.string.version, BuildConfig.VERSION_NAME)
-            setPadding(0, pad / 2, 0, 0)
+            setTextColor(getColor(R.color.text_dim))
         }
-        val check = Button(this).apply { setText(R.string.check_updates) }
+        val check = TextView(this).apply {
+            setText(R.string.check_updates)
+            textSize = 16f
+            setTextColor(getColor(R.color.text))
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(48)
+        }
         check.setOnClickListener {
             check.isEnabled = false
             status.setText(R.string.checking)
@@ -47,27 +55,61 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
         }
-        setContentView(LinearLayout(this).apply {
+        // Same layout as the YouTube app's settings: back arrow and title, then plain rows with small headings.
+        val rows = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            addView(Switch(this@SettingsActivity).apply {
+            addView(heading(R.string.playback))
+            addView(Switch(context).apply {
                 setText(R.string.sponsorblock)
                 textSize = 16f
                 isChecked = prefs.sponsorBlock
-                setPadding(0, 0, 0, pad)
                 setOnCheckedChangeListener { _, on -> prefs.sponsorBlock = on }
-            })
-            addView(TextView(this@SettingsActivity).apply { setText(R.string.on_leave); textSize = 16f })
-            addView(RadioGroup(this@SettingsActivity).apply {
-                setPadding(0, 0, 0, pad)
+            }, row())
+            addView(heading(R.string.on_leave))
+            addView(RadioGroup(context).apply {
                 listOf(R.string.leave_pip, R.string.leave_audio, R.string.leave_stop).forEachIndexed { i, label ->
-                    addView(RadioButton(context).apply { id = i + 1; setText(label); textSize = 16f })
+                    addView(RadioButton(context).apply {
+                        id = i + 1
+                        setText(label)
+                        textSize = 16f
+                        minHeight = dp(48)
+                        setPadding(dp(12), 0, 0, 0)
+                    }, RadioGroup.LayoutParams(-1, -2))
                 }
                 check(prefs.onLeave + 1)
                 setOnCheckedChangeListener { _, id -> if (id > 0) prefs.onLeave = id - 1 }
-            })
-            addView(check)
-            addView(status)
+            }, row())
+            addView(heading(R.string.about))
+            addView(check, row())
+            addView(status, row())
+        }
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageButton(context).apply {
+                setImageResource(R.drawable.ic_back)
+                imageTintList = ColorStateList.valueOf(getColor(R.color.text))
+                contentDescription = getString(R.string.back)
+                background = null
+                setOnClickListener { finish() }
+            }, LinearLayout.LayoutParams(dp(56), dp(56)))
+            addView(TextView(context).apply { setText(R.string.settings); textSize = 20f; setTextColor(getColor(R.color.text)) })
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.page))
+            addView(bar)
+            addView(ScrollView(context).apply { addView(rows) })
         })
     }
+
+    private fun heading(label: Int) = TextView(this).apply {
+        setText(label)
+        textSize = 14f
+        setTextColor(getColor(R.color.text_dim))
+        setPadding(dp(16), dp(20), dp(16), dp(4))
+    }
+
+    private fun row() = LinearLayout.LayoutParams(-1, -2).apply { marginStart = dp(16); marginEnd = dp(16) }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }

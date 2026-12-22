@@ -25,4 +25,6 @@
     <string name="leave_pip">חלון צף</string>
     <string name="leave_audio">ניגון ברקע</string>
     <string name="leave_stop">השהיה</string>
+    <string name="about">מידע</string>
+    <string name="back">חזרה</string>
 </resources>

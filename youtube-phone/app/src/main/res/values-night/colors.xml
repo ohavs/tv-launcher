@@ -3,5 +3,6 @@
     <color name="text">#F1F1F1</color>
     <color name="text_dim">#AAAAAA</color>
     <color name="mini">#212121</color>
+    <color name="accent">#3EA6FF</color>
     <bool name="light_bars">false</bool>
 </resources>

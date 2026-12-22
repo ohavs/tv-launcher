@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
     private var browsePlaying = false
     private var signingIn = false
     private var coverJob: Job? = null
-    private var fullscreen: View? = null
+    private var fullscreen: FullscreenFrame? = null
     private var fullscreenDone: WebChromeClient.CustomViewCallback? = null
     private var fullscreenByRotation = false
 
@@ -112,7 +112,6 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { visibility = View.GONE; browse.reload() }
         }
         player = PlayerLayer(this, playerListener)
-        player.onBare = { on -> send(Role.WATCH, JSONObject().put("t", "bare").put("on", on)) }
         root.addView(pull, FrameLayout.LayoutParams(-1, -1))
         root.addView(error, FrameLayout.LayoutParams(-1, -1))
         root.addView(player, FrameLayout.LayoutParams(-1, -1))
@@ -217,7 +216,7 @@ class MainActivity : ComponentActivity() {
         pages[role] = reply
         val m = runCatching { JSONObject(data) }.getOrNull() ?: return
         when (m.optString("t")) {
-            "ready" -> if (role == Role.WATCH) player.onBare(player.mode == PlayerLayer.Mode.MINI || player.mode == PlayerLayer.Mode.BARE)
+            "ready" -> if (role == Role.WATCH) tellMode()
             "video" -> if (role == Role.WATCH) loadSegments(m.optString("id"), reply)
             "skipped" -> Toast.makeText(this, R.string.skipped, Toast.LENGTH_SHORT).show()
             "state" -> if (role == Role.WATCH) NowPlaying.parse(m)?.let(::onPlayback) else {
@@ -275,6 +274,12 @@ class MainActivity : ComponentActivity() {
         updatePictureInPicture()
     }
 
+    /** The page shows nothing over the video while it is small. */
+    private fun tellMode() {
+        val small = player.mode == PlayerLayer.Mode.MINI || player.mode == PlayerLayer.Mode.BARE
+        send(Role.WATCH, JSONObject().put("t", "bare").put("on", small))
+    }
+
     private fun keepScreenOn() {
         val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (now?.playing == true || browsePlaying) window.addFlags(flag) else window.clearFlags(flag)
@@ -293,6 +298,7 @@ class MainActivity : ComponentActivity() {
             WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = !full && resources.getBoolean(R.bool.light_bars)
             pull.importantForAccessibility =
                 if (full) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            tellMode()
             updatePictureInPicture()
         }
 
@@ -327,8 +333,9 @@ class MainActivity : ComponentActivity() {
             if (player.mode == PlayerLayer.Mode.FULL && fullscreen == null) {
                 val at = IntArray(2).also(player::getLocationInWindow)
                 val density = resources.displayMetrics.density
+                fun px(dp: Int) = (dp * density).toInt()
                 builder.setSourceRectHint(
-                    Rect(at[0], at[1] + (state.top * density).toInt(), at[0] + player.width, at[1] + (state.bottom * density).toInt())
+                    Rect(at[0] + px(state.box.left), at[1] + px(state.box.top), at[0] + px(state.box.right), at[1] + px(state.box.bottom))
                 )
             }
         }
@@ -371,6 +378,7 @@ class MainActivity : ComponentActivity() {
     private fun leaveFullscreen() {
         val view = fullscreen ?: return
         fullscreen = null
+        view.removeAllViews()
         root.removeView(view)
         fullscreenDone?.onCustomViewHidden()
         fullscreenDone = null
@@ -444,10 +452,10 @@ class MainActivity : ComponentActivity() {
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             if (fullscreen != null) { callback.onCustomViewHidden(); return }
-            fullscreen = view
+            val frame = FullscreenFrame(this@MainActivity, view)
+            fullscreen = frame
             fullscreenDone = callback
-            view.setBackgroundColor(Color.BLACK)
-            root.addView(view, FrameLayout.LayoutParams(-1, -1))
+            root.addView(frame, FrameLayout.LayoutParams(-1, -1))
             // Turned sideways → turning back leaves; pressed the button → stay sideways until it is pressed again.
             fullscreenByRotation = landscape()
             if (!fullscreenByRotation && now?.portrait != true) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE

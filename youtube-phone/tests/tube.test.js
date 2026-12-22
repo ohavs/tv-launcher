@@ -70,10 +70,11 @@ const html = `<!doctype html><head></head><body><div id="header-bar"><header></h
   });
   assert.deepEqual(at, [20, 12]);
 
-  // Mini player / picture-in-picture: the video alone fills the window, even inside transformed parents.
+  // Mini player / picture-in-picture: nothing but the video is drawn, and nothing in the page moves.
+  const look = () => page.evaluate(() => { const v = document.querySelector('video'); return [JSON.stringify(v.getBoundingClientRect()), getComputedStyle(v).visibility, getComputedStyle(document.querySelector('#v')).visibility]; });
+  const [place] = await look();
   await tell(page, { t: 'bare', on: true });
-  const bare = await page.evaluate(() => { const v = document.querySelector('video'); const r = v.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, getComputedStyle(v).visibility, getComputedStyle(document.querySelector('#v')).visibility]; });
-  assert.deepEqual(bare, [0, 0, 400, 850, 'visible', 'hidden']);
+  assert.deepEqual(await look(), [place, 'visible', 'hidden']);
   await tell(page, { t: 'bare', on: false });
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#v')).visibility), 'visible');
 
@@ -99,6 +100,7 @@ const html = `<!doctype html><head></head><body><div id="header-bar"><header></h
   });
   assert.deepEqual(calls, ['play', 'next', 'unmute']);
   const state = (await sent(page)).filter((m) => m.t === 'state').pop();
+  assert.equal(state.box.length, 4);
   assert.deepEqual([state.on, state.id, state.title, state.channel, state.dur], [true, 'bbbbbbbbbbb', 'T', 'A', 100]);
 
   // Links go to the layer they belong to.

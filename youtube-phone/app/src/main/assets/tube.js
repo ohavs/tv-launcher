@@ -100,12 +100,9 @@
     html.tube-watch ytm-mobile-topbar-renderer, html.tube-watch ytm-header, html.tube-watch .ytp-unmute { display: none !important; }
     html.tube-watch .player-container.sticky-player { top: 0 !important; }
     html.tube-watch ytm-app { padding-top: 0 !important; }
-    /* Mini player and picture-in-picture: only the video. */
-    html.tube-bare, html.tube-bare body { background: #000 !important; overflow: hidden !important; }
-    html.tube-bare * { visibility: hidden !important; transform: none !important; contain: none !important;
-      filter: none !important; will-change: auto !important; perspective: none !important; clip-path: none !important; }
-    html.tube-bare #movie_player video { visibility: visible !important; position: fixed !important; inset: 0 !important;
-      width: 100vw !important; height: 100vh !important; object-fit: contain !important; z-index: 2147483647 !important; }`;
+    /* Mini player and picture-in-picture, drawn smaller by the app: only the video, no controls over it. */
+    html.tube-bare * { visibility: hidden !important; }
+    html.tube-bare #movie_player video, html.tube-bare .caption-window, html.tube-bare .caption-window * { visibility: visible !important; }`;
   const addCss = () => {
     if (watching) document.documentElement.classList.add('tube-watch');
     const style = document.createElement('style');
@@ -161,17 +158,22 @@
     return id || api()?.getVideoData?.().video_id || null;
   };
 
+  let watched = null;
+  const sizes = new ResizeObserver(() => report());
+  const watchSize = (v) => { if (v !== watched) { sizes.disconnect(); sizes.observe(v); watched = v; } };
+
   const report = () => {
     const v = mainVideo();
     if (!v) return;
     const on = !v.paused && !v.ended;
     if (!watching) { post({ t: 'state', on, sound: on && !v.muted && v.volume > 0 }); return; }
     const data = api()?.getVideoData?.() || {};
-    const box = document.documentElement.classList.contains('tube-bare') ? null : v.getBoundingClientRect();
+    const box = v.getBoundingClientRect();
+    watchSize(v);
     post({
       t: 'state', on, id: currentId(), title: data.title || document.title.replace(/ - YouTube$/, ''), channel: data.author || '',
       pos: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, rate: v.playbackRate,
-      w: v.videoWidth, h: v.videoHeight, top: box ? Math.round(box.top) : 0, bottom: box ? Math.round(box.bottom) : 0,
+      w: v.videoWidth, h: v.videoHeight, box: [box.left, box.top, box.right, box.bottom].map(Math.round),
     });
   };
 
@@ -226,6 +228,18 @@
     };
     window.cancelAnimationFrame = (id) => { const f = waiting.get(id); if (f) { cancelNative(f.frame); waiting.delete(id); } };
     commands.away = (on) => { away = on; if (on) for (const id of [...waiting.keys()]) setTimeout(() => fire(id), 50); };
+  }
+
+  // Turning the phone sideways opens the video in fullscreen, as in the app (the app leaves it when turned back).
+  // Browsers allow entering fullscreen without a tap only inside this event.
+  if (watching && screen.orientation) {
+    screen.orientation.addEventListener('change', () => {
+      const v = mainVideo();
+      if (!screen.orientation.type.startsWith('landscape') || document.fullscreenElement || !v || !v.videoWidth) return;
+      if (document.documentElement.classList.contains('tube-bare') || away) return;
+      const button = document.querySelector('#player-container-id button.fullscreen-icon, .ytp-fullscreen-button');
+      if (button) button.click(); else api()?.toggleFullscreen?.();
+    });
   }
 
   // ---- routes and SponsorBlock -----------------------------------------------------------------
@@ -316,7 +330,7 @@
       let m;
       try { m = parse(e.data); } catch (err) { return; }
       if (m.t === 'segments' && m.id === videoId) segments = m.s.map(([start, end]) => ({ start, end }));
-      else if (m.t === 'bare') { document.documentElement?.classList.toggle('tube-bare', m.on); if (!m.on) setTimeout(report, 300); }
+      else if (m.t === 'bare') document.documentElement?.classList.toggle('tube-bare', m.on);
       else if (m.t === 'away') commands.away?.(m.on);
       else if (m.t === 'do' && Object.hasOwn(commands, m.c)) commands[m.c](m);
     };

@@ -3,6 +3,7 @@
     <color name="text">#0F0F0F</color>
     <color name="text_dim">#606060</color>
     <color name="mini">#F2F2F2</color>
+    <color name="accent">#065FD4</color>
     <color name="icon_bg">#1B1B1F</color>
     <bool name="light_bars">true</bool>
     <style name="Theme.Tube" parent="android:Theme.Material.Light">
@@ -14,5 +15,11 @@
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
     </style>
-    <style name="Theme.Tube.Settings" parent="android:Theme.Material.Light" />
+    <style name="Theme.Tube.Settings">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlNormal">@color/text_dim</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorPrimaryDisableOnly">@color/text</item>
+        <item name="android:textColorSecondary">@color/text_dim</item>
+    </style>
 </resources>

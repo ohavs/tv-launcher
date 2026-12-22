@@ -1,5 +1,6 @@
 package com.ohav.tube
 
+import android.graphics.Rect
 import org.json.JSONObject
 
 /** What the player page reports; the media notification, picture-in-picture and mini player show it. */
@@ -14,8 +15,7 @@ data class NowPlaying(
     val width: Int,
     val height: Int,
     /** The video's rectangle in the page, in dp. */
-    val top: Int,
-    val bottom: Int,
+    val box: Rect,
 ) {
     val portrait get() = height > width
 
@@ -25,7 +25,8 @@ data class NowPlaying(
             return NowPlaying(
                 id, m.optString("title"), m.optString("channel"), m.optBoolean("on"),
                 (m.optDouble("pos", 0.0) * 1000).toLong(), (m.optDouble("dur", 0.0) * 1000).toLong(),
-                m.optDouble("rate", 1.0).toFloat(), m.optInt("w"), m.optInt("h"), m.optInt("top"), m.optInt("bottom"),
+                m.optDouble("rate", 1.0).toFloat(), m.optInt("w"), m.optInt("h"),
+                m.optJSONArray("box")?.let { Rect(it.optInt(0), it.optInt(1), it.optInt(2), it.optInt(3)) } ?: Rect(),
             )
         }
     }
