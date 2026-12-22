@@ -217,8 +217,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            var script = assets.open("tube.js").bufferedReader().use { it.readText() }
-            if (Log.isLoggable("TubeOff", Log.DEBUG)) script = "window.__tube = '__ROLE__';" // temporary, for the comparison
+            val script = assets.open("tube.js").bufferedReader().use { it.readText() }
             WebViewCompat.addDocumentStartJavaScript(web, script.replace("'__ROLE__'", "'${role.name.lowercase()}'"), ORIGINS)
         }
     }

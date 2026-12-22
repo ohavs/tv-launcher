@@ -43,6 +43,7 @@
 
 ## YouTube on the phone (`youtube-phone/`)
 - `youtube.com/tv` needs a D-pad, so the phone uses `m.youtube.com` + the phone's own UA without `; wv` / `Version/x`.
+- The WebView shows the site dark only if the app theme says `isLightTheme=false`.
 - Two WebViews: `browse` (feeds, search, channels, sign-in) and `watch` in `PlayerLayer` (full / mini / bare = only the
   video). `assets/tube.js` runs in both with a role; a link that belongs to the other layer is caught on click (or on
   `pushState`) and sent to the app as `open`. Everything goes over `TubeBridge` (page → app `postMessage`, app → page
@@ -53,11 +54,17 @@
   is hidden; the page sees `visibilityState` = visible and gets timer-driven animation frames while away (the site needs
   them to move to the next video). `navigator.mediaSession` does not exist in WebView, so titles come from `getVideoData()`.
 - Picture-in-picture: `setAutoEnterEnabled` (Android 12+), `onUserLeaveHint` before. Closing it with X = pause.
+- The player page is never resized for mini/PiP, only scaled and clipped (`PlayerLayer.place`, `FullscreenFrame`): a small
+  viewport made the site rearrange and stop the video.
+- Rotation → fullscreen: `requestFullscreen` without a tap is allowed only inside the `screen.orientation` change event.
+- Android re-creates the screen on font/wallpaper changes → video + position are in the saved state (same process only).
 - WebView also lacks `navigator.share` and voice search → bridged to Android's share sheet / speech dialog.
 - YouTube enforces Trusted Types: build injected elements with DOM calls, not `innerHTML`.
 - Tests: `node youtube-phone/tests/tube.test.js` (stand-in page); CI runs `tests/smoke.py pages|playback` with the signed APK
   on two emulators and publishes only from main. Push to a `claude/tube*` branch = same checks, no release, and small
-  screenshots in the log (`@@name@@` base64 lines). Cloud IPs sometimes get google.com/sorry instead of videos.
+  screenshots in the log (`@@name@@` base64 lines). Cloud IPs get
+  google.com/sorry, or one video and then "confirm you're not a bot" (same with the script off) → such checks print UNVERIFIED.
+- `adb shell input swipe` with a short duration sends no MOVE events on a busy emulator: use ~2000 ms.
 - Debug: `adb shell setprop log.tag.Tube DEBUG`, reopen → chrome://inspect.
 
 ## Testing rules

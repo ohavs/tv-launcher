@@ -10,9 +10,14 @@
 - User: wants on the phone what L4 gives on the TV — own app, no third-party apps (rejected Morphe/microG), own account.
 - Built "Tube" (`com.ohav.tube`): separate Gradle project, workflow `youtube-phone.yml`, releases `yt-v1.0.N` with
   `--latest=false` (TV Home's updater reads `releases/latest`). Same signing secrets. TV app untouched.
-- Settings (SponsorBlock, "בדוק עדכונים") = long-press the app icon. Stops playing in the background, like the TV.
-- Released yt-v1.0.2. On the CI emulator a real video played (7 s in, `adPlacements` arrived and was emptied, no ad).
-- Open: sign-in and ads with the user's account — only the user can check, on the phone.
+- Then (user: "add background play and a floating window, make it identical to the mobile app"; no root, no microG): two layers
+  like the app (browse + player), drag-down mini player, picture-in-picture, background/screen-off play with lock-screen
+  controls, rotate → fullscreen, sound from the start, dark mode, pull to refresh, Android share sheet, voice search.
+- Settings (SponsorBlock, what happens on leaving the app, "בדוק עדכונים") = sliders icon on the You tab, or long-press the icon.
+- Checked on CI emulators (Android 16) with a real video: all of the above except voice search, share and pull to refresh.
+- Can't match the YouTube app: downloads, Cast, push notifications, Shorts camera/live, home-screen widgets.
+- Open, only the user can check on the phone: sign-in, ads with their account, moving on to the next video (YouTube refuses
+  a second video to CI addresses), also with the screen off.
 
 ## Session before (2026-11-09, night) — stage 10 polish/perf
 - User: dropped parking/cars (P); keeps motion → camera jumps first ("useful"). Asked about phone alerts → advised an

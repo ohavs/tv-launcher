@@ -154,24 +154,6 @@ def pages():
     check("the results stay underneath", "/results" in (evaluate("browse", "location.href") or ""))
 
 
-def compare(off):
-    """Temporary: are videos after the first one refused because of our script, or refused to this address anyway?"""
-    if off:
-        shell("setprop", "log.tag.TubeOff", "DEBUG")
-    look = """(() => { const p = document.querySelector('#movie_player'); const r = p?.getPlayerResponse?.(); const v = document.querySelector('#movie_player video');
-      return [location.href.slice(-11), p?.getVideoData?.().video_id, r?.playabilityStatus?.status, r?.playabilityStatus?.reason, 'ads ' + (r?.adPlacements?.length || 0), 'showing ' + !!document.querySelector('.ad-showing'),
-        v && [Math.round(v.currentTime * 10) / 10, v.paused, v.muted]]; })()"""
-    open_link(VIDEO)
-    until("watch", lambda s: s["video"] and s["video"]["t"] > 2, 60)
-    time.sleep(12)
-    print("SCRIPT", "off" if off else "on", "first", evaluate("watch", look))
-    for i in range(3):
-        evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
-        for t in (3, 8, 8):
-            time.sleep(t)
-            print("SCRIPT", "off" if off else "on", "next", i + 1, evaluate("watch", look))
-
-
 def playback():
     # Right after boot the system still changes its look, which re-creates open screens.
     shell("settings", "put", "system", "accelerometer_rotation", "0")
@@ -258,6 +240,7 @@ def playback():
     shell("cmd", "media_session", "dispatch", "play")
     check("headset play", not until("watch", lambda s: not s["video"]["paused"], 5)["video"]["paused"])
 
+    time.sleep(2)
     shell("input", "keyevent", "HOME")
     time.sleep(3)
     pinned = "mode=pinned" in shell("dumpsys", "activity", "activities") or "pinned" in shell("dumpsys", "activity", "activities")
@@ -281,17 +264,23 @@ def playback():
 
     evaluate("watch", "(document.querySelector('#movie_player').nextVideo(), 1)")
     state = until("watch", lambda s: "dQw4w9WgXcQ" not in s["url"] and playing(s), 25)
-    check("next video plays", "dQw4w9WgXcQ" not in state["url"] and not state["video"]["paused"], state)
-    print("  answer:", evaluate("watch", """(() => { const s = document.querySelector('#movie_player').getPlayerResponse?.()?.playabilityStatus;
-      return s && [s.status, s.reason, JSON.stringify(s.errorScreen || '').slice(0, 300)]; })()"""), "pauses:", evaluate("watch", "window.__pauses"))
+    shot("next")
+    if not playing(state):
+        # Data-centre addresses often get one video and then "confirm you're not a bot", also without our script.
+        refused = evaluate("watch", """(() => { const s = document.querySelector('#movie_player')?.getPlayerResponse?.()?.playabilityStatus?.status || window.ytInitialPlayerResponse?.playabilityStatus?.status;
+          return [s, /not a bot|Video unavailable/.test(document.body.innerText)]; })()""")
+        print("  answer:", refused, "pauses:", evaluate("watch", "window.__pauses"))
+        if refused and (refused[0] in ("LOGIN_REQUIRED", "UNPLAYABLE") or refused[1]):
+            print("UNVERIFIED: YouTube refused a second video here, moving on to the next one was not checked")
+            return
+    check("next video plays", "dQw4w9WgXcQ" not in state["url"] and playing(state), state)
     check("next video has sound", not state["video"]["muted"])
     check("next video has no ad", not state["adShowing"])
-    shot("next")
 
 
 shell("setprop", "log.tag.Tube", "DEBUG")
 print(adb("install", "-r", APK))
-{"pages": pages, "playback": playback, "on": lambda: compare(False), "off": lambda: compare(True)}[PART]()
+{"pages": pages, "playback": playback}[PART]()
 log = adb("logcat", "-d")
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(log)
