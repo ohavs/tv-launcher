@@ -304,7 +304,12 @@ def playback():
     evaluate("watch", """(() => { window.__touched = []; const p = document.querySelector('#movie_player'), seek = p.seekTo;
       p.seekTo = function (t) { window.__touched.push(['seekTo', Math.round(t), new Error().stack.split('\\n').slice(2, 4).join(' < ').slice(0, 200)]); return seek.apply(this, arguments); };
       window.addEventListener('touchstart', (e) => window.__touched.push(['touch', String(e.target.className).slice(0, 40), !!document.querySelector('#player-control-overlay.fadein')]), true); return 1; })()""")
-    box = evaluate("watch", "(() => { const r = document.querySelector('.ytPlayerProgressBarProgressBar').getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()")
+    box = None
+    for _ in range(20):  # the controls come after the video
+        box = evaluate("watch", "(() => { const r = document.querySelector('.ytPlayerProgressBarProgressBar')?.getBoundingClientRect(); return r?.width ? [r.left, r.top + r.height / 2, r.width] : null; })()")
+        if box:
+            break
+        time.sleep(1)
     y = int(top + box[1] * density)
     along = lambda part: int((box[0] + box[2] * part) * density)
     with_controls("screencap -p /sdcard/controls.png")
@@ -462,9 +467,6 @@ def next_video(playing):
 
 def app():
     """APK is this version built as 1.0.1, so the newest release on GitHub is an update for it."""
-    for command in ("getent hosts api.github.com github.com release-assets.githubusercontent.com", "cat /etc/hosts /etc/resolv.conf", "resolvectl dns"):  # TEMP
-        print("  runner:", command, subprocess.run(command, shell=True, capture_output=True, text=True).stdout)
-    print("  phone:", shell("ping -c1 -W2 api.github.com; ping -c1 -W2 github.com; getprop | grep dns"))
     version = lambda: int(re.search(r"versionCode=(\d+)", shell("dumpsys", "package", APP)).group(1))
     shell("cmd", "uimode", "night", "yes")
     open_link()
@@ -537,7 +539,7 @@ def app():
     shot("update-he")
     press("^עדכן$")
     time.sleep(2)
-    check("asks for the permission to install", APP not in on_top(), on_top())
+    check("asks for the permission to install", "com.android.settings" in on_top(), on_top())
     shell("appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
     shell("input", "keyevent", "BACK")
     time.sleep(0.7)
