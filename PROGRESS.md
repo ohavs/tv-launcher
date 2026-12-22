@@ -17,7 +17,10 @@
 - The gear on the You tab opens our settings; the site's own are the row "הגדרות YouTube" there.
 - Decision: bottom bar stays the site's (Home / Shorts / Subscriptions / You; no "+").
 - CI now has a third emulator (`app`): a real update from 1.0.1 to the newest release.
+- Released **yt-v1.0.22** (CI #22, all checks green; same signing key; TV Home's `releases/latest` still v1.0.20). Installed
+  version on the user's phone shows the old update dialog once; from 1.0.22 on, the new panel.
 - Only the user can check on the phone: seek bar and scrolling there, sign-in pages, next video, the account's own feed.
+- Leftover: remote branch `claude/tube-probe` (temporary test code, never merge) — deleting it from the cloud session gives 403.
 
 ## Session before (2026-12-22) — YouTube app for the phone (`youtube-phone/`)
 - User: wants on the phone what L4 gives on the TV — own app, no third-party apps (rejected Morphe/microG), own account.
