@@ -14,6 +14,11 @@
 - Floating window: also for Shorts, also on back; the settings row says when the phone blocks it.
 - Default skips: sponsor, self-promotion, reminders, intro, outro, non-music; off: previews, tangents.
 - Not selected by the user: playback gestures, notifications about new videos. Advised against: downloads, casting.
+- Back closes open comments / description first; a video that stops on the player's error screen is loaded once more.
+- Ideas offered, nothing chosen yet: carry on a video on the TV (TV Home) from the same second and back; AI summary / ask the video
+  (needs an API key); honest titles and thumbnails (DeArrow); own feed rules (words, channels, watched); Shorts limit, bedtime;
+  speed / quality per channel, volume levelling; audio only + sleep timer; two subtitles at once; search in transcripts;
+  "continue watching" widget; car mode.
 - Only the user can check (needs the account): cards on the real Home, like/save from a card, bell, account picture, Subs tab.
 
 ## Session before (2026-12-22, evening) — Tube: touch and the app's look

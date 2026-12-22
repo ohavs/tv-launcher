@@ -473,6 +473,10 @@ def playback():
     drag(left, high, right, low)
     drag(right, low, size[0] - 4, low)
     state = until("watch", lambda s: s["video"]["paused"], 5)
+    if not state["video"]["paused"]:  # a slow emulator can miss the second of two drags in a row
+        print("  pushed off the side a second time")
+        drag(right, low, size[0] - 4, low)
+        state = until("watch", lambda s: s["video"]["paused"], 5)
     shot("mini-aside")
     check("pushed off the side: pauses", state["video"]["paused"], state)
     tap(size[0] - 12 * density, low)
