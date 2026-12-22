@@ -269,6 +269,9 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   assert.equal(await told.textContent('.tube-bell'), '9+');
   await told.tap('.tube-bell');
   await told.waitForFunction(() => document.querySelector('.tube-bell').textContent === '');
+  await told.evaluate(() => document.querySelector('#mic').remove()); // liking works without the site's button too
+  const [direct] = await Promise.all([told.waitForRequest(/like\/like/), told.tap('.tube-acts [data-kind=like]')]);
+  assert.deepEqual([direct.postDataJSON().target, direct.headers().authorization], [{ videoId: 'aaaaaaaaaaa' }, 'x']);
   assert.deepEqual((await sent(told)).find((m) => m.t === 'inbox').items, [{ text: 'New video', time: '2 hours ago', fresh: true, face: 'https://yt3.ggpht.com/a', still: '', url: 'https://m.youtube.com/watch?v=ddddddddddd' }]);
 
   // Dislikes stand after the likes, for the video on screen only; comments open once they are there.

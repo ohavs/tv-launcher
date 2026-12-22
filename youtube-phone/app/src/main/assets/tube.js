@@ -129,13 +129,15 @@
   };
 
   // The site's button for voice search (the app has its own, so nobody presses it) runs whatever command its data holds.
-  // Liking and saving go through it: the site sends them, signed in as it is; the account's secrets are not touched here.
+  // Liking and saving go through it: the site sends them, signed in as it is.
   const MICROPHONE = '.ytSearchboxComponentVoiceSearchWrapper button';
   let waiting = null;
   let lent = false;
   const ask = (path, command) => new Promise((done) => {
     const button = document.querySelector(MICROPHONE);
-    if (!button || !microphones.length || waiting) { done(false); return; }
+    if (waiting) { done(false); return; }
+    // No such button on this page: ask in the site's name, as it would itself.
+    if (!button || !microphones.length) { youtube(path, command.likeEndpoint ? { target: command.likeEndpoint.target } : command.playlistEditEndpoint).then(() => done(true), () => done(false)); return; }
     waiting = { path, done };
     setTimeout(() => { if (waiting?.done === done) { waiting = null; done(false); } }, 8000);
     for (const data of microphones) {
@@ -167,6 +169,15 @@
       }
     } catch (e) {}
     return answer;
+  };
+
+  const youtube = async (path, more) => {
+    if (!siteHeaders) throw new Error('signed out');
+    const r = await nativeFetch(`/youtubei/v1/${path}?prettyPrint=false`, {
+      method: 'POST', headers: { ...siteHeaders, 'content-type': 'application/json' }, body: stringify({ context: cfg('INNERTUBE_CONTEXT'), ...more }),
+    });
+    if (!r.ok) throw new Error(path + ' ' + r.status);
+    return json.call(r);
   };
 
   JSON.parse = function (text, reviver) { return clean(parse.call(this, text, reviver)); };
@@ -459,14 +470,15 @@
     const v = mainVideo();
     if (!v) return;
     const on = !v.paused && !v.ended;
-    if (!watching) { post({ t: 'state', on, sound: on && !v.muted && v.volume > 0, w: v.videoWidth, h: v.videoHeight }); return; }
+    const at = v.getBoundingClientRect();
+    const box = [at.left, at.top, at.right, at.bottom].map(Math.round);
+    if (!watching) { post({ t: 'state', on, sound: on && !v.muted && v.volume > 0, w: v.videoWidth, h: v.videoHeight, box }); return; }
     const data = api()?.getVideoData?.() || {};
-    const box = v.getBoundingClientRect();
     watchSize(v);
     post({
       t: 'state', on, id: currentId(), title: data.title || document.title.replace(/ - YouTube$/, ''), channel: data.author || '',
       pos: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, rate: v.playbackRate,
-      w: v.videoWidth, h: v.videoHeight, box: [box.left, box.top, box.right, box.bottom].map(Math.round),
+      w: v.videoWidth, h: v.videoHeight, box,
     });
   };
 
@@ -801,13 +813,6 @@
 
     // ---- notifications: the mobile site has no page for them, so the app shows the list. The bell appears once YouTube answers.
     let unseen = null;
-    const youtube = async (path, more) => {
-      const r = await nativeFetch(`/youtubei/v1/${path}?prettyPrint=false`, {
-        method: 'POST', headers: { ...siteHeaders, 'content-type': 'application/json' }, body: stringify({ context: cfg('INNERTUBE_CONTEXT'), ...more }),
-      });
-      if (!r.ok) throw new Error(path + ' ' + r.status);
-      return json.call(r);
-    };
     const each = (node, key, found = []) => {
       if (node && typeof node === 'object') for (const k in node) { if (k === key) found.push(node[k]); else each(node[k], key, found); }
       return found;
@@ -896,7 +901,7 @@
       let m;
       try { m = parse(e.data); } catch (err) { return; }
       if (m.t === 'segments' && m.id === videoId) segments = m.s.map(([start, end, category]) => ({ start, end, category }));
-      else if (m.t === 'bare') document.documentElement?.classList.toggle('tube-bare', m.on);
+      else if (m.t === 'bare') { document.documentElement?.classList.toggle('tube-bare', m.on); if (!watching) report(); }
       else if (m.t === 'dislikes') { if (m.id === currentId()) { disliked = m; dress(); } }
       else if (m.t === 'away') commands.away?.(m.on);
       else if (m.t === 'settings') follow(m.values);

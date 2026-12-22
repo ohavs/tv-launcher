@@ -1,9 +1,11 @@
 package com.ohav.tube
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -13,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -27,6 +30,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlin.math.abs
+import kotlin.math.min
 
 // The YouTube app's building blocks: rows, pills, bottom sheets, snackbars. All of them made for a finger (48 dp and up).
 
@@ -226,8 +230,37 @@ object Snack {
 }
 
 /** Pull to refresh that leaves sideways swipes (chips, shelves, Shorts) to the page. */
-class PullLayout(context: Context) : SwipeRefreshLayout(context) {
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+class PullLayout(private val activity: Activity) : SwipeRefreshLayout(activity) {
+    private val slop = ViewConfiguration.get(activity).scaledTouchSlop
+
+    /** Where the page shows a Short, in px. Picture-in-picture shows only that: the page keeps its size and is drawn smaller. */
+    val video = RectF()
+    private var pageWidth = 0
+    private var pageHeight = 0
+    private fun page() = (0 until childCount).map(::getChildAt).firstOrNull { it is WebView }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (pageWidth == 0 || !activity.isInPictureInPictureMode) {
+            pageWidth = measuredWidth
+            pageHeight = measuredHeight
+        } else page()?.measure(MeasureSpec.makeMeasureSpec(pageWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(pageHeight, MeasureSpec.EXACTLY))
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        val page = page() ?: return
+        val small = activity.isInPictureInPictureMode && !video.isEmpty
+        if (small) page.layout(0, 0, pageWidth, pageHeight)
+        val scale = if (small) min(width / video.width(), height / video.height()) else 1f
+        page.pivotX = 0f
+        page.pivotY = 0f
+        page.scaleX = scale
+        page.scaleY = scale
+        page.translationX = if (small) (width - video.width() * scale) / 2 - video.left * scale else 0f
+        page.translationY = if (small) (height - video.height() * scale) / 2 - video.top * scale else 0f
+    }
+
     private var downX = 0f
     private var downY = 0f
     private var sideways = false

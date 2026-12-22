@@ -318,6 +318,11 @@ class MainActivity : ComponentActivity() {
                 val w = m.optInt("w")
                 val h = m.optInt("h")
                 browseVideo = if (m.optBoolean("sound") && w > 0 && h > 0) shape(w, h) else null
+                m.optJSONArray("box")?.let { box ->
+                    val (l, t, r, b) = (0..3).map { (box.optDouble(it) * resources.displayMetrics.density).toFloat() }
+                    pull.video.set(l, t, r, b)
+                    if (isInPictureInPictureMode) pull.requestLayout()
+                }
                 keepScreenOn()
                 updatePictureInPicture()
                 // A Short with sound takes over from the mini player.

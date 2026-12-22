@@ -399,6 +399,24 @@ def playback():
     shot("notice")
     time.sleep(5)
 
+    number = evaluate("watch", "document.querySelector('.tube-dislikes')?.textContent")
+    line = evaluate("watch", "document.querySelector('yt-video-subtitle-view-model')?.innerText")
+    check("the number of dislikes stands under the video", number and re.search(r"\d.* dislikes", number), (number, line))
+    # Comments asked for on a card of the feed: the video (here already open) comes up with them.
+    opened = "document.querySelectorAll('ytm-comment-thread-renderer').length"
+    if not evaluate("watch", opened):
+        evaluate("browse", "(TubeBridge.postMessage(JSON.stringify({t: 'open', url: location.origin + '/watch?v=dQw4w9WgXcQ', comments: true})), 1)")
+        for _ in range(15):
+            if evaluate("watch", opened):
+                break
+            time.sleep(1)
+        check("comments open with the video", evaluate("watch", opened), evaluate("watch", "document.querySelector('panel-container')?.innerText.slice(0, 200)"))
+        shot("comments")
+        shell("input", "keyevent", "BACK")
+        time.sleep(2)
+        check("back closes the comments, not the video", not (evaluate("watch", STATE) or NOTHING)["bare"], evaluate("watch", STATE))
+        shot("comments-closed")
+
     # The mini player: where PlayerLayer.home() puts it.
     bar = (evaluate("browse", "document.querySelector('ytm-pivot-bar-renderer')?.offsetHeight || 0") or 0) * density
     gap, w = 12 * density, max(size[0] / 2, 196 * density)
