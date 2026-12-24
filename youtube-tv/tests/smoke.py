@@ -126,9 +126,9 @@ def choose(text):
     return False
 
 
-def cut(how):
+def cut(how, must=True):
     for tool in ("iptables", "ip6tables"):
-        subprocess.run(["sudo", tool, how, "OUTPUT", "!", "-o", "lo", "-m", "owner", "--gid-owner", "tvnet", "-j", "REJECT"], check=tool == "iptables")
+        subprocess.run(["sudo", tool, how, "OUTPUT", "!", "-o", "lo", "-m", "owner", "--gid-owner", "tvnet", "-j", "REJECT"], check=must and tool == "iptables")
 
 
 def on_top():
@@ -315,7 +315,19 @@ shell("settings", "put", "secure", "user_setup_complete", "1")
 print("Performing Streamed", adb("install", "-r", APK))
 print("Android", shell("getprop", "ro.build.version.release").strip(), "WebView:", re.findall(r"Current WebView package[^\n]*", shell("dumpsys", "webviewupdate")))
 try:
-    run()
+    try:
+        run()
+    except Exception as e:
+        problems.append(f"{type(e).__name__}: {e}")
+    # Play services update themselves soon after a first start, and Android then closes every app that has one of their fonts open.
+    # That is not the app's doing: from the start once more, as new. A second time counts.
+    if problems and "DEPENDENCY DIED" in shell("dumpsys", "activity", "exit-info", APP):
+        print("AGAIN: Play services restarted and took the app with them; not counted:", [p[:60] for p in problems])
+        problems.clear()
+        cut("-D", False)
+        shell("pm", "clear", APP)
+        time.sleep(20)
+        run()
 finally:
     log = adb("logcat", "-d")
     with open(f"{OUT}/logcat.txt", "w") as f:

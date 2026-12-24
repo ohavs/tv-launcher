@@ -123,7 +123,9 @@
 - CI: TV images refuse adb unless the key exists before the emulator starts; `adb wait-for-device shell` dies when the connection drops
   during boot, so poll. The images have no root and keep their cable: the emulator runs under the group `tvnet`, and iptables cuts that group off
   (HttpURLConnection goes around a dead proxy, so a proxy is no test). A guest's video is sometimes ended by YouTube → tried once more.
-- Seen twice on Android 14 only, cause unknown: the app was gone within a minute of its first start. The checks now print Android's reason.
+- `DEPENDENCY DIED` in `dumpsys activity exit-info`: the WebView holds a font of Play services open, so when they restart (an update; on
+  the Android 14 images right after the first start) Android closes the app. Rare on a real TV, impossible on one without Google. The checks
+  start over once (`AGAIN`).
 - Debug: `adb shell setprop log.tag.TubeTV DEBUG`, reopen → chrome://inspect.
 
 ## Testing rules
