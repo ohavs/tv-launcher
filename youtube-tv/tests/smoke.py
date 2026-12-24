@@ -334,6 +334,12 @@ def update():
     shot("permission")
     shell("appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
     key("BACK")
+    time.sleep(3)
+    if not re.search(APP + "|packageinstaller", on_top().split("\n")[0], re.I):
+        print("  Android closed the app with the permission:", why())
+        start()
+        check("offers the update again", see("^Update available$", 45), views())
+        choose("^Update$")
     check("goes on by itself to Android's installer", installer(60), (on_top(), views()))
     time.sleep(2)
     shot("installer")

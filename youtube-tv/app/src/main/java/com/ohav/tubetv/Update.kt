@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 class Update(private val activity: ComponentActivity, private val panel: Panel, private val release: Release) {
     private var job: Job? = null
     private var askedPermission = false
+    private val prefs = Prefs(activity)
 
     private val returned = object : DefaultLifecycleObserver {
         // Back from Android's "allow installs" screen: carry on without another press.
@@ -28,6 +29,7 @@ class Update(private val activity: ComponentActivity, private val panel: Panel, 
         panel.setOnDismissListener {
             job?.cancel()
             Updater.onInstallResult = null
+            prefs.lastUpdateCheck = System.currentTimeMillis()
             activity.lifecycle.removeObserver(returned)
         }
         ask()
@@ -49,6 +51,7 @@ class Update(private val activity: ComponentActivity, private val panel: Panel, 
         if (job?.isActive == true) return
         if (!Updater.allowed(activity)) {
             askedPermission = true
+            prefs.lastUpdateCheck = 0 // Android 11 closes the app when the permission is given: the next start offers the update again
             ask(activity.getString(R.string.allow_installs))
             // Not every TV has every one of these screens.
             listOf(
@@ -60,6 +63,7 @@ class Update(private val activity: ComponentActivity, private val panel: Panel, 
             return
         }
         askedPermission = false
+        prefs.lastUpdateCheck = System.currentTimeMillis()
         // Android's answer; null = the person said no in its dialog.
         Updater.onInstallResult = { error -> if (error == null) ask() else failed(error) }
         job = activity.lifecycleScope.launch {

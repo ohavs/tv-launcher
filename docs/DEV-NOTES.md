@@ -123,6 +123,8 @@
 - CI: TV images refuse adb unless the key exists before the emulator starts; `adb wait-for-device shell` dies when the connection drops
   during boot, so poll. The images have no root and keep their cable: the emulator runs under the group `tvnet`, and iptables cuts that group off
   (HttpURLConnection goes around a dead proxy, so a proxy is no test). A guest's video is sometimes ended by YouTube → tried once more.
+- Android 11 closes an app the moment it may install apps: `lastUpdateCheck = 0` before asking, so the next start offers the update again.
+- Some CI machines answer 127.0.0.2 for api.github.com → the emulator gets `-dns-server 8.8.8.8`.
 - `DEPENDENCY DIED` in `dumpsys activity exit-info`: the WebView holds a font of Play services open, so when they restart (an update; on
   the Android 14 images right after the first start) Android closes the app. Rare on a real TV, impossible on one without Google. The checks
   start over once (`AGAIN`).
