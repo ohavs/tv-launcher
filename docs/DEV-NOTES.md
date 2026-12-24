@@ -116,9 +116,14 @@
   the hardware decoders and their sizes, `tv.js` refuses the rest in `isTypeSupported` / `decodingInfo`; H.264 is never refused.
 - Holding Back (0.5 s) or Menu opens the app's panel; a short Back goes to the page as Escape on release. The page asks to exit through
   `window.close`.
-- Needs a WebView with `DOCUMENT_START_SCRIPT` (90 on a bare Android 11 image is too old, 113 is fine) → else a panel that sends to the store.
+- WebView without `DOCUMENT_START_SCRIPT` (83 on Android 10, 90 on 11; 101 on 13 has it): cheap TVs have no store, so it stays old →
+  `OldWebView.kt` loads the `/tv` document itself (`shouldInterceptRequest`), puts the script first with the page's own CSP nonce, and
+  talks through `addJavascriptInterface`. Below Chrome 80 → a panel that sends to the store.
+- A network that leads nowhere gives no error for minutes: 25 s without a page → "No connection" (`WAIT_MS`).
 - CI: TV images refuse adb unless the key exists before the emulator starts; `adb wait-for-device shell` dies when the connection drops
-  during boot, so poll. A video opened by address has no way back: Back leaves the app, as on any TV. TV images are on `eth0`.
+  during boot, so poll. The images have no root and keep their cable: the emulator runs under the group `tvnet`, and iptables cuts that group off
+  (HttpURLConnection goes around a dead proxy, so a proxy is no test). A guest's video is sometimes ended by YouTube → tried once more.
+- Seen twice on Android 14 only, cause unknown: the app was gone within a minute of its first start. The checks now print Android's reason.
 - Debug: `adb shell setprop log.tag.TubeTV DEBUG`, reopen → chrome://inspect.
 
 ## Testing rules

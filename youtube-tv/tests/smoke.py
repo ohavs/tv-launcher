@@ -284,7 +284,7 @@ def run():
     check("no connection is told", see("^No connection$", 40), views())
     shot("offline")
     choose("^Try again$")
-    check("still none, told again", see("^No connection$", 20), views())
+    check("still none, told again", see("^No connection$", 45), views())
     cut("-D")
     choose("^Try again$")
     state = until(lambda s: s["nodes"] > 150 and s["script"], 60)
