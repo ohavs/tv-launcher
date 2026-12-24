@@ -9,15 +9,26 @@ import android.webkit.WebView
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CancellationException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * For TVs without a store, whose WebView can't be updated and has no "run this script first": the app loads the page's document
  * itself and hands it over with the script as its first line. The page's own protection (CSP) stays, the script takes its nonce.
  */
-class OldWebView(private val view: WebView, script: String, private val userAgent: String, private val onMessage: (String) -> Unit) {
+class OldWebView(
+    private val view: WebView,
+    script: String,
+    private val userAgent: String,
+    private val onMessage: (String) -> Unit,
+    private val onNoConnection: () -> Unit,
+) {
     // A worker of the site could answer with a document of its own, without the script.
     private val inject = "window.TubeBridge={postMessage:function(m){TubeHost.postMessage(m)}};" +
         "try{navigator.serviceWorker.register=function(){return Promise.reject(new Error('off'))}}catch(e){}\n" + script
+
+    @Volatile private var loading: FutureTask<WebResourceResponse?>? = null
 
     init { view.addJavascriptInterface(this, "TubeHost") }
 
@@ -28,11 +39,23 @@ class OldWebView(private val view: WebView, script: String, private val userAgen
         view.evaluateJavascript("window.TubeBridge&&TubeBridge.onmessage&&TubeBridge.onmessage({data:${JSONObject.quote(message)}})", null)
     }
 
-    /** The document of YouTube on TV with the script in it; null = not ours, or it did not work out and the WebView loads it alone. */
+    /** Before another try: these WebViews ask one at a time, and a dead network holds the last one for minutes. */
+    fun abort() { loading?.cancel(true) }
+
+    /** The document of YouTube on TV with the script in it; null = not ours, or not a page (a redirect), and the WebView loads it alone. */
     fun intercept(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         if (!request.isForMainFrame || request.method != "GET" || url.host != "www.youtube.com" || url.path?.trimEnd('/') != "/tv") return null
-        return runCatching { load(url.toString(), request.requestHeaders) }.onFailure { Log.w("TubeTV", "document", it) }.getOrNull()
+        val task = FutureTask { load(url.toString(), request.requestHeaders) }
+        loading = task
+        Thread(task, "document").start()
+        return try {
+            task.get(20, TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            Log.w("TubeTV", "document: $e")
+            if (e !is CancellationException) view.post(onNoConnection)
+            WebResourceResponse("text/html", "utf-8", ByteArray(0).inputStream())
+        }
     }
 
     private fun load(url: String, headers: Map<String, String>): WebResourceResponse? {

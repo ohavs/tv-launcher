@@ -119,6 +119,7 @@
 - WebView without `DOCUMENT_START_SCRIPT` (83 on Android 10, 90 on 11; 101 on 13 has it): cheap TVs have no store, so it stays old →
   `OldWebView.kt` loads the `/tv` document itself (`shouldInterceptRequest`), puts the script first with the page's own CSP nonce, and
   talks through `addJavascriptInterface`. Below Chrome 80 → a panel that sends to the store.
+  Old WebViews run `shouldInterceptRequest` one at a time: a connect that hangs blocked "Try again" → own thread, 20 s, `abort()`.
 - A network that leads nowhere gives no error for minutes: 25 s without a page → "No connection" (`WAIT_MS`).
 - CI: TV images refuse adb unless the key exists before the emulator starts; `adb wait-for-device shell` dies when the connection drops
   during boot, so poll. The images have no root and keep their cable: the emulator runs under the group `tvnet`, and iptables cuts that group off

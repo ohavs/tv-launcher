@@ -324,7 +324,7 @@ def update():
     if not see("^Update available$", 45):
         key("MENU")
         choose("^Check for updates$")
-        if not see("^Update available$", 30):
+        if not see("^Update available$", 60):
             print("UNVERIFIED: GitHub did not answer the update check:", views())
             return
     shot("update")

@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
             }
             WebViewCompat.addDocumentStartJavaScript(view, script, ORIGINS)
         } else {
-            old = OldWebView(view, script, USER_AGENT, ::onMessage).also { send = it::send }
+            old = OldWebView(view, script, USER_AGENT, ::onMessage, ::noConnection).also { send = it::send }
         }
         web = view
         root.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
     private fun load() {
         offline = false
         spinner.visibility = View.VISIBLE
+        old?.abort()
         web?.loadUrl(HOME)
         waiting?.cancel()
         waiting = lifecycleScope.launch {
@@ -289,8 +290,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun noConnection() {
+        if (isDestroyed) return
         offline = true
         arrived()
+        old?.abort()
         web?.visibility = View.INVISIBLE
         if (panel?.isShowing == true) return
         val p = panel()
