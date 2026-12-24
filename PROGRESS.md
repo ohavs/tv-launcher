@@ -3,7 +3,7 @@
 ## Now
 - Live: **TV Home v1.0.20** on the TV (Google TV Streamer, `10.0.0.43:5555`). Repo https://github.com/ohavs/tv-launcher (public).
 - **Next: ROADMAP שלב G** (Google Photos/Drive) → 9 → L3 → phone. Stage P dropped by user (2026-11-09); dashboard motion stays.
-- **Tube for TV** (`youtube-tv/`, tags `ytv-v…`): for other people's Android TVs, separate from TV Home.
+- **Tube for TV v1.0.11** (`youtube-tv/`, tags `ytv-v…`): for other people's Android TVs, separate from TV Home.
 - L4 confirmed by user (2026-11-07): signed in, no ads in the account.
 - TV is set to: layout **Clock**, font Oswald, **our screensaver after 1 min**, photo every 1 min, cameras primary = channel 2.
 
@@ -12,6 +12,7 @@
   and mouse keys). **Hard condition: nothing at all changes on the user's own TV**, and the regular YouTube there is not replaced.
 - Built `youtube-tv/` (`com.ohav.tubetv`): own icon (YouTube's colours reversed), no ads, sponsor skipping, menu on holding Back / Menu,
   "בדוק עדכונים", only formats the TV's chip decodes, works with an old WebView (no store there), "no connection" screen.
+- Released **ytv-v1.0.11** (CI #11). TV Home: no change under `app/`, no build, `releases/latest` still v1.0.20.
 - Checked on emulators: Android 10, 11, 13, 14, 16 and Google TV 14. Not checked: signed-in use, a real cheap chip, installing on the Müller.
 - Open: photos of that TV's app list and ☰ menu (is there a file manager for a USB install?), its Android version.
 

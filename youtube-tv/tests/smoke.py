@@ -1,4 +1,6 @@
-"""Drives the app on an Android TV emulator with remote keys: python tests/smoke.py <apk> <screenshots dir>
+"""Drives the app on an Android TV emulator with remote keys: python tests/smoke.py <apk> <screenshots dir> [update]
+
+update: the apk is this version calling itself 1.0.1, which updates itself to the newest release on GitHub.
 
 Fails when the app misbehaves. YouTube may refuse to play to a data-centre address; that is printed as UNVERIFIED.
 SHOTS=1 also prints the screenshots (base64), for reading them from the job's log.
@@ -18,6 +20,7 @@ import websocket
 from PIL import Image
 
 APK, OUT = sys.argv[1:3]
+UPDATE = "update" in sys.argv[3:]
 APP = "com.ohav.tubetv"
 problems = []
 STATE = """(() => { const v = document.querySelector('video'); return {url: location.href.slice(0, 90), nodes: document.querySelectorAll('*').length,
@@ -302,6 +305,63 @@ def run():
             print("  no Hebrew menu:", views())
 
 
+def version():
+    return int((re.findall(r"versionCode=(\d+)", shell("dumpsys", "package", APP)) or ["0"])[0])
+
+
+def installer(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if "packageinstaller" in on_top().lower():
+            return True
+        time.sleep(1)
+    return False
+
+
+def update():
+    """The app finds the update by itself: first without the permission, then declined, then accepted."""
+    start()
+    if not see("^Update available$", 45):
+        key("MENU")
+        choose("^Check for updates$")
+        if not see("^Update available$", 30):
+            print("UNVERIFIED: GitHub did not answer the update check:", views())
+            return
+    shot("update")
+    choose("^Update$")
+    time.sleep(3)
+    check("asks for the permission to install", "settings" in on_top().lower(), on_top())
+    shot("permission")
+    shell("appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
+    key("BACK")
+    check("goes on by itself to Android's installer", installer(60), (on_top(), views()))
+    time.sleep(2)
+    shot("installer")
+    key("BACK")
+    check("declined: the choice is back", see("^Update available$", 10), views())
+    choose("^Update$")
+    check("the installer again", installer(60), (on_top(), views()))
+    for name in ("", "DPAD_DOWN", "DPAD_RIGHT", "DPAD_LEFT", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT"):
+        if name:
+            key(name)
+        time.sleep(1.5)
+        if any(focused and re.search("^(Update|Install)$", t, re.I) for t, focused in views()):
+            key("DPAD_CENTER")
+            break
+    end = time.time() + 40
+    while time.time() < end and version() == 1:
+        time.sleep(1)
+    print("  version is now", version())
+    check("the update is installed", version() > 1, (on_top(), views()))
+    start()
+    state = until(lambda s: s["nodes"] > 150 and s["script"], 60)
+    check("the new version opens", state.get("nodes", 0) > 150, (state, why()))
+    shot("updated")
+
+
+if UPDATE:
+    run = update
+    adb("uninstall", APP)
 for _ in range(60):  # a TV that has just started has no connection for a while
     if re.search(r"NetworkAgentInfo[^\n]*VALIDATED", shell("dumpsys", "connectivity")):
         break
@@ -309,6 +369,7 @@ for _ in range(60):  # a TV that has just started has no connection for a while
 else:
     print("no validated network, trying anyway")
 time.sleep(3)
+adb("logcat", "-c")
 shell("setprop", "log.tag.TubeTV", "DEBUG")
 shell("settings", "put", "global", "hide_error_dialogs", "1")
 shell("settings", "put", "secure", "user_setup_complete", "1")
@@ -325,12 +386,15 @@ try:
         print("AGAIN: Play services restarted and took the app with them; not counted:", [p[:60] for p in problems])
         problems.clear()
         cut("-D", False)
+        if UPDATE:
+            adb("uninstall", APP)
+            adb("install", APK)
         shell("pm", "clear", APP)
         time.sleep(20)
         run()
 finally:
     log = adb("logcat", "-d")
-    with open(f"{OUT}/logcat.txt", "w") as f:
+    with open(f"{OUT}/logcat{'-update' if UPDATE else ''}.txt", "w") as f:
         f.write(log)
 errors = [l for l in log.splitlines() if "AndroidRuntime" in l and " E " in l]
 ours = {l.split()[2] for l in errors if f"Process: {APP}" in l}

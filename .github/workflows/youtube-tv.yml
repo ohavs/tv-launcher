@@ -48,11 +48,16 @@ jobs:
           ./gradlew --no-daemon :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk tube-tv.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs tube-tv.apk
+          # The same app calling itself 1.0.1: the emulator updates it to the newest release for real. Never published.
+          BUILD_NUMBER=1 ./gradlew --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk first.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: youtube-tv/tube-tv.apk
+          path: |
+            youtube-tv/tube-tv.apk
+            youtube-tv/first.apk
 
   emulator:
     needs: build
@@ -91,7 +96,7 @@ jobs:
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
           sleep 5 && adb wait-for-device
           pip install -q websocket-client pillow
-          mkdir -p smoke && python -u tests/smoke.py tube-tv.apk smoke
+          mkdir -p smoke && python -u tests/smoke.py tube-tv.apk smoke && python -u tests/smoke.py first.apk smoke update
 
       - uses: actions/upload-artifact@v4
         if: always()
