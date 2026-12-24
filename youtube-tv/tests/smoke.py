@@ -257,31 +257,20 @@ def run():
     print("  back:", way)
     check("back leaves the video, then the app", len(way) > 1 and "watch" not in way[-2] or way == ["left the app"], way)
 
-    # No connection, then a connection again.
+    # No way to YouTube (a dead proxy: these images do not let their cable be pulled), then "Try again".
     shell("am", "force-stop", APP)
-    print("  root:", adb("root").strip())
+    shell("settings", "put", "global", "http_proxy", "127.0.0.1:9")
     time.sleep(3)
-    adb("wait-for-device")
-    links = [l for l in ("eth0", "wlan0", "radio0") if f" {l}" in shell("ip", "-o", "link")]
-    for name in ("wifi", "data"):
-        shell("svc", name, "disable")
-    for link in links:
-        shell("ip", "link", "set", link, "down")
-    time.sleep(5)
     start()
-    if see("^No connection$", 30):
-        print("PASS no connection is told")
-        shot("offline")
-    else:
-        online = (evaluate(STATE) or {}).get("nodes", 0) > 150
-        check("no connection is told", online, (links, views()))
-        print("UNVERIFIED: the emulator stayed connected", links)
-    for link in links:
-        shell("ip", "link", "set", link, "up")
-    for name in ("wifi", "data"):
-        shell("svc", name, "enable")
-    state = until(lambda s: s["nodes"] > 150 and s["script"], 90)
-    check("opens by itself when the connection is back", state.get("nodes", 0) > 150 and not see("^No connection$", 1), state)
+    check("no connection is told", see("^No connection$", 40), views())
+    shot("offline")
+    choose("^Try again$")
+    check("still none, told again", see("^No connection$", 20), views())
+    shell("settings", "put", "global", "http_proxy", ":0")
+    time.sleep(3)
+    choose("^Try again$")
+    state = until(lambda s: s["nodes"] > 150 and s["script"], 60)
+    check("opens after trying again", state.get("nodes", 0) > 150 and not see("^No connection$", 1), state)
     shot("online")
 
     if "locale" in shell("cmd", "-l") and "Can't find" not in shell("cmd", "locale", "set-app-locales", APP, "--user", "0", "--locales", "iw"):
