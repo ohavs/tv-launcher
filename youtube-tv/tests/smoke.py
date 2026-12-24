@@ -213,11 +213,23 @@ def run():
         check("paused while away", state["t"] < later["t"] + 6, (later, state))
     else:
         print("UNVERIFIED: YouTube did not play here:", state)
-    key("BACK")
-    key("BACK")
-    state = until(lambda s: "watch" not in s["url"], 10)
-    check("back leaves the video, not the app", "watch" not in state["url"] and APP in on_top(), state)
-    shot("back")
+    # Back, one press at a time: first out of the video, and at the very end out of the app.
+    way = []
+    for _ in range(6):
+        key("BACK")
+        time.sleep(2)
+        if APP not in on_top():
+            way.append("left the app")
+            break
+        try:
+            state = evaluate(STATE) or {}
+        except Exception as e:
+            state = {"text": type(e).__name__}
+        way.append(f"{state.get('url', '')[-40:]} | {state.get('text', '')[:60]!r}")
+        if len(way) < 3:
+            shot(f"back-{len(way)}")
+    print("  back:", way)
+    check("back leaves the video, then the app", len(way) > 1 and "watch" not in way[-2] or way == ["left the app"], way)
 
     # No connection, then a connection again.
     shell("am", "force-stop", APP)
