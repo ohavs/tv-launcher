@@ -87,6 +87,10 @@
 - Signed-in pages can't be seen from the cloud: fake `ytcfg` `LOGGED_IN`/`ID_TOKEN` and put real cards from search/channels into Home's data.
 - Comments / description = `panel-container` children, unknown to the browser's history → page reports `panel{open}`, back sends `closePanel`.
   The site's three-dot menus do push `#bottom-sheet`, so back closes them by itself.
+- The small windows (ours and picture-in-picture) are cut out of the page by the video's place. The site moves the video without
+  resizing it: `.player-container` loses `sticky-player` when the page gets low (keyboard, sideways: player > 60% of `innerHeight`) and
+  then scrolls away until the next scroll event; tall videos get a lower player with a negative `top` inside; an unstarted video sits
+  above its player. So: `hold` pins the player (`--tube-top` while `tube-bare`), `watchPlace` reports every move (250 ms).
 - The site can mute a video again just after it starts (seen on "next") → `soundOn` repeats until it has run a second with sound.
 - Shorts don't play for CI addresses: `smoke.py` puts a drawn stand-in video in the page to check its floating window.
 - Dislikes: `returnyoutubedislikeapi.com/votes?videoId=` (gets the video id in the clear; SponsorBlock only a hash prefix).

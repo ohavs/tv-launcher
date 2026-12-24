@@ -189,6 +189,37 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   });
   await page.waitForEvent('load', { timeout: 5000 });
 
+  // The site lets go of its player now and then, and it scrolls away with the page; the small window must still get the whole picture.
+  const loose = await open('watch', 'https://m.youtube.com/watch?v=aaaaaaaaaaa', undefined, { body: `<!doctype html><body style="margin:0;height:3000px">
+    <style>.player-container{position:absolute;top:48px;left:0;width:400px;overflow:hidden}.player-container.sticky-player{position:fixed;top:48px}.player-size{position:relative;height:225px;overflow:hidden}
+    #movie_player,.html5-video-container{position:absolute;left:0;right:0;top:0;bottom:0;overflow:hidden}video{position:absolute;left:0;top:0;width:400px;height:225px}</style>
+    <div id="player-container-id" class="player-container"><div class="player-size"><div id="movie_player"><div class="html5-video-container"><video></video></div></div></div></div></body>` });
+  const real = () => loose.evaluate(() => { const r = document.querySelector('video').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+  const boxTold = async () => (await sent(loose)).filter((m) => m.t === 'state').pop()?.box;
+  const same = async (what) => { await loose.waitForTimeout(700); assert.deepEqual(await boxTold(), await real(), what); };
+  await loose.evaluate(() => document.querySelector('video').dispatchEvent(new Event('playing')));
+  await same('at rest');
+  assert.deepEqual(await real(), [0, 0, 400, 225]);
+  await loose.evaluate(() => scrollTo(0, 150)); await same('scrolled');
+  assert.deepEqual(await real(), [0, 0, 400, 225], 'held at the top, as in the app');
+  // A tall player is not held by the site. In the small window it is whole and in view all the same.
+  await loose.evaluate(() => {
+    document.querySelector('.player-size').style.height = '600px'; document.querySelector('video').style.height = '700px';
+    document.querySelector('.html5-video-container').style.top = '-60px'; document.querySelector('.player-container').classList.remove('sticky-player');
+  });
+  await same('tall');
+  await tell(loose, { t: 'bare', on: true }); await same('small');
+  assert.deepEqual(await real(), [0, 0, 400, 700]);
+  assert.deepEqual(await loose.evaluate(() => [...document.querySelectorAll('.player-container, .player-container :not(video)')].map((e) => getComputedStyle(e).overflow)), ['visible', 'visible', 'visible', 'visible']);
+  await loose.evaluate(() => scrollTo(0, 400)); await same('small, scrolled');
+  assert.deepEqual(await real(), [0, 0, 400, 700]);
+  await tell(loose, { t: 'bare', on: false }); await same('large again');
+  // Before it starts, the site keeps the video above its player: the player's place counts.
+  await loose.evaluate(() => { scrollTo(0, 0); document.querySelector('.player-size').style.height = '225px'; document.querySelector('.html5-video-container').style.top = ''; Object.assign(document.querySelector('video').style, { height: '225px', top: '-225px' }); });
+  await loose.waitForTimeout(700);
+  assert.deepEqual(await boxTold(), [0, 0, 400, 225]);
+  await loose.close();
+
   // Links go to the layer they belong to.
   await page.click('#c');
   assert.deepEqual((await sent(page)).pop(), { t: 'open', url: 'https://m.youtube.com/@chan' });

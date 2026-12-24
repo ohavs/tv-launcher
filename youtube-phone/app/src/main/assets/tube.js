@@ -325,7 +325,7 @@
     [aria-pressed=true] > .tube-icon .tube-fill { fill: currentColor; }
     /* The app has no top bar on the watch page: the video starts at the top. */
     html.tube-watch ytm-mobile-topbar-renderer, html.tube-watch ytm-header, html.tube-watch .ytp-unmute { display: none !important; }
-    html.tube-watch .player-container.sticky-player { top: 0 !important; }
+    html.tube-watch .player-container { top: 0 !important; }
     html.tube-watch ytm-app { padding-top: 0 !important; }
     .tube-min { position: absolute; top: 0; left: 0; z-index: 3; width: 48px; height: 48px; padding: 12px; border: 0; background: none; color: #fff; }
     .tube-min::before { content: ''; display: block; width: 24px; height: 24px; background: currentColor; clip-path: path('M12 15.7L4.9 8.6l1.4-1.4 5.7 5.7 5.7-5.7 1.4 1.4z'); }
@@ -334,6 +334,9 @@
     /* Mini player and picture-in-picture, drawn smaller by the app: only the video, no controls over it. */
     html.tube-bare * { visibility: hidden !important; }
     html.tube-bare { background: #000 !important; }
+    /* The site may let its player scroll away, or cut a tall video to a lower player: here all of it is in view. */
+    html.tube-watch.tube-bare .player-container { position: fixed !important; top: var(--tube-top, 0px) !important; overflow: visible !important; }
+    html.tube-watch.tube-bare .player-container :has(video) { overflow: visible !important; }
     html.tube-bare #movie_player video, html.tube-bare .caption-window, html.tube-bare .caption-window * { visibility: visible !important; }`;
   const addCss = () => {
     if (watching) document.documentElement.classList.add('tube-watch');
@@ -467,13 +470,43 @@
   const sizes = new ResizeObserver(() => report());
   const watchSize = (v) => { if (v !== watched) { sizes.disconnect(); sizes.observe(v); watched = v; } };
 
+  // Where the picture is. Until it starts, the site keeps the video above its player.
+  const place = (v) => {
+    const at = v.getBoundingClientRect();
+    const p = api()?.getBoundingClientRect();
+    return p && p.height > 0 && (at.bottom <= p.top || at.top >= p.bottom) ? p : at;
+  };
+  const hold = (v) => {
+    const holder = v.closest('.player-container');
+    const root = document.documentElement;
+    if (!watching || !holder || document.fullscreenElement) return;
+    if (root.classList.contains('tube-bare')) {
+      root.style.setProperty('--tube-top', `${Math.round(holder.getBoundingClientRect().top - place(v).top)}px`);
+    } else if (!holder.classList.contains('sticky-player') && holder.offsetHeight > 0 && holder.offsetHeight < innerHeight * 0.6) {
+      // The site's own rule, which it forgets until the next scroll after the page was lower for a moment (keyboard, rotation).
+      holder.classList.add('sticky-player');
+      root.classList.add('sticky-player');
+    }
+  };
+  const boxOf = (v) => { const at = place(v); return [at.left, at.top, at.right, at.bottom].map(Math.round); };
+  let boxTold = '';
+  // The app cuts the small window out of the page by the video's place, and nothing tells when only that changes.
+  const watchPlace = () => {
+    const v = mainVideo();
+    if (!v || !(watching || playing)) return;
+    hold(v);
+    if (boxOf(v).join() !== boxTold) report();
+  };
+  setInterval(watchPlace, 250);
+
   let playing = false; // the browsed page: what the app was last told
   const report = () => {
     const v = mainVideo();
     if (!v) { if (playing) { playing = false; post({ t: 'state', on: false }); } return; }
     const on = !v.paused && !v.ended;
-    const at = v.getBoundingClientRect();
-    const box = [at.left, at.top, at.right, at.bottom].map(Math.round);
+    hold(v);
+    const box = boxOf(v);
+    boxTold = box.join();
     if (!watching) {
       playing = on;
       const sound = on && !v.muted && v.volume > 0;
@@ -942,7 +975,7 @@
       let m;
       try { m = parse(e.data); } catch (err) { return; }
       if (m.t === 'segments' && m.id === videoId) segments = m.s.map(([start, end, category]) => ({ start, end, category }));
-      else if (m.t === 'bare') { document.documentElement?.classList.toggle('tube-bare', m.on); if (!watching) report(); }
+      else if (m.t === 'bare') { document.documentElement?.classList.toggle('tube-bare', m.on); report(); }
       else if (m.t === 'dislikes') { if (m.id === currentId()) { disliked = m; dress(); } }
       else if (m.t === 'away') commands.away?.(m.on);
       else if (m.t === 'settings') follow(m.values);

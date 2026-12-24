@@ -166,6 +166,31 @@ def press(text, seconds=20):
         time.sleep(1)
 
 
+PLACE = """(() => { const c = document.querySelector('.player-container'), v = document.querySelector('#movie_player video')?.getBoundingClientRect();
+  return {scrolled: Math.round(scrollY), view: innerHeight, held: c?.classList.contains('sticky-player'), top: v && Math.round(v.top)}; })()"""
+
+
+def whole(name, left, top, right, bottom):
+    """The small window shows the video down to its lower edge: a page that has moved under it leaves black there."""
+    bright = []
+    for _ in range(5):  # the video has dark moments of its own
+        screen_now = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("L")
+        h = bottom - top
+        middle = (int(left + (right - left) * 0.3), int(right - (right - left) * 0.3))
+        bands = [screen_now.crop((middle[0], int(top + h * a), middle[1], int(top + h * b))).getextrema()[1] for a, b in ((0.2, 0.4), (0.6, 0.75), (0.75, 0.9))]
+        bright.append(bands)
+        if min(bands) > 45:
+            break
+        time.sleep(2)
+    check(name, min(bright[-1]) > 45, (bright, evaluate("watch", PLACE)))
+
+
+def scroll_below_video(size):
+    shell("input", "swipe", str(size[0] // 2), str(int(size[1] * 0.75)), str(size[0] // 2), str(int(size[1] * 0.5)), "600")
+    time.sleep(1.5)
+    return evaluate("watch", PLACE) or {}
+
+
 def on_top():
     return shell("dumpsys", "activity", "activities").split("ResumedActivity")[-1][:200]
 
@@ -441,6 +466,8 @@ def playback():
     gap, w = 12 * density, max(size[0] / 2, 196 * density)
     h = w * 9 / 16
     right, low = size[0] - gap - w / 2, bottom - bar - gap - h / 2
+    at = scroll_below_video(size)
+    check("the video stays at the top while the page scrolls", at.get("scrolled", 0) > 0 and at.get("top") == 0, at)
     with_controls(f"input tap {int(24 * density)} {int(top + 24 * density)}")
     state = until("watch", lambda s: s["bare"], 5)
     check("the arrow folds it into the mini player", state["bare"], (state, evaluate("watch", "window.__touched.splice(0)")))
@@ -449,6 +476,7 @@ def playback():
         time.sleep(1)
     advances("mini player")
     shot("mini")
+    whole("mini player: the whole picture", right - w / 2, low - h / 2, right + w / 2, low + h / 2)
     print("mini video box", (evaluate("watch", STATE) or NOTHING)["video"]["box"], "window at", [right, low, w, h])
     drag = lambda x1, y1, x2, y2: (shell("input", "swipe", *[str(int(v)) for v in (x1, y1, x2, y2)], "700"), time.sleep(1))
     drag(right, low, gap + w / 2, top + 48 * density + gap + h / 2)
@@ -518,6 +546,7 @@ def playback():
     # A new size can make the site fetch another quality; it picks up where it was.
     at = state["video"]["t"]
     state = until("watch", lambda s: playing(s) and s["video"]["t"] > max(at, 5) + 2, 20)
+    print("  after rotation:", evaluate("watch", PLACE))
     check("after rotation: keeps playing", playing(state) and state["video"]["t"] > at, (at, state))
 
     session = lambda: shell("dumpsys", "media_session").split("Audio playback")[0]
@@ -529,12 +558,21 @@ def playback():
     check("headset play", not until("watch", lambda s: not s["video"]["paused"], 5)["video"]["paused"])
 
     time.sleep(2)
+    # The site lets go of its player after some changes of the page's height; the page then takes the video along.
+    at = scroll_below_video(size)
+    check("scrolled after rotation: the video stays at the top", at.get("top") == 0, at)
+    evaluate("watch", "(document.querySelector('.player-container').classList.remove('sticky-player'), 1)")
     shell("input", "keyevent", "HOME")
     time.sleep(3)
     pinned = "mode=pinned" in shell("dumpsys", "activity", "activities") or "pinned" in shell("dumpsys", "activity", "activities")
     check("leaving the app opens the floating window", pinned)
     advances("floating window")
     shot("pip")
+    window = re.search(r"mBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)[^\n]*?mWindowingMode=pinned", shell("dumpsys", "activity", "activities"))
+    if window:
+        whole("floating window: the whole picture", *map(int, window.groups()))
+    else:
+        print("UNVERIFIED: the floating window's place is not known")
     print("pip video box", (evaluate("watch", STATE) or NOTHING)["video"]["box"])
     open_link()
     state = until("watch", lambda s: not s["bare"], 6)
