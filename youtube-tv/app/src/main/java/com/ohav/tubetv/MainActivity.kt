@@ -22,13 +22,13 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Job
@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var toast: TextView
     private lateinit var prefs: Prefs
     private var web: WebView? = null
-    private var page: JavaScriptReplyProxy? = null
+    private var send: ((String) -> Unit)? = null
+    private var old: OldWebView? = null
     private var videoId: String? = null
     private var playing = false
     private var panel: Panel? = null
@@ -84,7 +85,9 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun open(): Boolean {
         val view = runCatching { WebView(this) }.onFailure { Log.w(TAG, "no WebView", it) }.getOrNull() ?: return false
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        val version = webViewPackage()?.versionName
+        val modern = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (!modern && (CHROME.find(view.settings.userAgentString)?.groupValues?.get(1)?.toIntOrNull() ?: 0) < OldWebView.OLDEST) {
             view.destroy()
             return false
         }
@@ -100,12 +103,16 @@ class MainActivity : ComponentActivity() {
             webViewClient = Client()
         }
         val chip = Chip.formats()
-        Log.i(TAG, "chip $chip, WebView ${webViewPackage()?.versionName}")
-        WebViewCompat.addWebMessageListener(view, "TubeBridge", ORIGINS) { _, message, _, isMainFrame, reply ->
-            if (isMainFrame) onMessage(message.data ?: return@addWebMessageListener, reply)
-        }
+        Log.i(TAG, "chip $chip, WebView $version${if (modern) "" else ", the old way"}")
         val script = assets.open("tv.js").bufferedReader().use { it.readText() }.replace("'__CHIP__'", chip.toString())
-        WebViewCompat.addDocumentStartJavaScript(view, script, ORIGINS)
+        if (modern) {
+            WebViewCompat.addWebMessageListener(view, "TubeBridge", ORIGINS) { _, message, _, isMainFrame, reply ->
+                if (isMainFrame) { send = reply::postMessage; onMessage(message.data ?: return@addWebMessageListener) }
+            }
+            WebViewCompat.addDocumentStartJavaScript(view, script, ORIGINS)
+        } else {
+            old = OldWebView(view, script, USER_AGENT, ::onMessage).also { send = it::send }
+        }
         web = view
         root.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
         view.requestFocus()
@@ -123,7 +130,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // The WebView would keep playing behind other apps.
-        page?.postMessage("""{"t":"pause"}""")
+        send?.invoke("""{"t":"pause"}""")
         web?.onPause()
         web?.pauseTimers()
         if (web != null) CookieManager.getInstance().flush() // TVs are often switched off at the wall
@@ -164,8 +171,7 @@ class MainActivity : ComponentActivity() {
 
     // ---- the page --------------------------------------------------------------------------------
 
-    private fun onMessage(data: String, reply: JavaScriptReplyProxy) {
-        page = reply
+    private fun onMessage(data: String) {
         val m = runCatching { JSONObject(data) }.getOrNull() ?: return
         when (m.optString("t")) {
             "video" -> {
@@ -184,11 +190,11 @@ class MainActivity : ComponentActivity() {
 
     private fun loadSegments() {
         val id = videoId ?: return
-        val to = page ?: return
-        if (!prefs.skipSponsors) { to.postMessage(SponsorBlock.message(id, emptyList())); return }
+        val send = send ?: return
+        if (!prefs.skipSponsors) { send(SponsorBlock.message(id, emptyList())); return }
         lifecycleScope.launch {
             val segments = runCatching { SponsorBlock.segments(id) }.onFailure { Log.w(TAG, "sponsorblock", it) }.getOrNull()
-            if (!segments.isNullOrEmpty() && prefs.skipSponsors) to.postMessage(SponsorBlock.message(id, segments))
+            if (!segments.isNullOrEmpty() && prefs.skipSponsors) send(SponsorBlock.message(id, segments))
         }
     }
 
@@ -315,6 +321,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private inner class Client : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = old?.intercept(request)
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val host = request.url.host.orEmpty()
             return !(host == "youtube.com" || host.endsWith(".youtube.com") || host == "google.com" || host.endsWith(".google.com"))
@@ -342,6 +350,7 @@ class MainActivity : ComponentActivity() {
         private const val DAY_MS = 20 * 60 * 60 * 1000L
         private val REGULAR = listOf("com.google.android.youtube.tv", "com.google.android.youtube")
         private val ORIGINS = setOf("https://www.youtube.com")
+        private val CHROME = Regex("Chrome/(\\d+)")
         private val VIDEO_ID = Regex("[\\w-]{11}")
 
         /** A Cobalt (YouTube on Android TV) user agent: youtube.com/tv only serves the TV app to TVs. */

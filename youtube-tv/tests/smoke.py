@@ -231,12 +231,14 @@ def run():
         time.sleep(4)
         later = evaluate(STATE)
         check("plays on after it", later["t"] > state["t"] + 1, (state, later))
+        evaluate("((f) => { TubeBridge.onmessage = (e) => { window.__got = e.data; f(e); }; return 1; })(TubeBridge.onmessage)")
         key("HOME")
         time.sleep(2)
         start()
         time.sleep(3)
         state = evaluate(STATE)
         check("paused while away", state["t"] < later["t"] + 6, (later, state))
+        check("the page hears the app", "pause" in str(evaluate("window.__got")), evaluate("window.__got"))
     else:
         print("UNVERIFIED: YouTube did not play here:", state)
     # Back, one press at a time: first out of the video, and at the very end out of the app.
