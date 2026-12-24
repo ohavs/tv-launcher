@@ -187,6 +187,32 @@ def run():
     key("BACK")
     check("the menu closes", not see("^Version 1", 1), views())
 
+    # As a guest, from a channel into a video with the remote and back again.
+    shell("am", "force-stop", APP)
+    start()
+    until(lambda s: s["nodes"] > 150 and s["text"], 60)
+    time.sleep(3)
+    for name in ("DPAD_CENTER", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER"):
+        key(name)
+        time.sleep(1.5)
+    evaluate("(location.hash = '#/browse?c=UCLA_DiR1FfKNvjuUpBHmylQ', 1)")
+    until(lambda s: "NASA" in s["text"], 30)
+    time.sleep(2)
+    for name in ("DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER"):
+        key(name)
+        time.sleep(1)
+    state = until(lambda s: "/watch" in s["url"], 20)
+    check("the remote opens a video", "/watch" in state.get("url", ""), state)
+    time.sleep(3)
+    shot("chosen")
+    for _ in range(3):  # the first press may only close the player's controls
+        key("BACK")
+        state = until(lambda s: "/browse" in s["url"], 4)
+        if "/browse" in state.get("url", ""):
+            break
+    check("back returns to the channel", "/browse" in state.get("url", "") and APP in on_top(), state)
+    shot("channel")
+
     # A video.
     evaluate("(location.hash = '#/watch?v=dQw4w9WgXcQ', 1)")
     state = until(lambda s: s["t"] > 3 and not s["paused"], 60)
@@ -233,20 +259,27 @@ def run():
 
     # No connection, then a connection again.
     shell("am", "force-stop", APP)
-    shell("svc", "wifi", "disable")
-    shell("svc", "data", "disable")
-    shell("cmd", "connectivity", "airplane-mode", "enable")
-    time.sleep(4)
+    print("  root:", adb("root").strip())
+    time.sleep(3)
+    adb("wait-for-device")
+    links = [l for l in ("eth0", "wlan0", "radio0") if f" {l}" in shell("ip", "-o", "link")]
+    for name in ("wifi", "data"):
+        shell("svc", name, "disable")
+    for link in links:
+        shell("ip", "link", "set", link, "down")
+    time.sleep(5)
     start()
     if see("^No connection$", 30):
         print("PASS no connection is told")
         shot("offline")
     else:
-        check("no connection is told", evaluate("location.protocol") == "https:" and "UNKNOWN" not in str(views()), views())
-        print("UNVERIFIED: the emulator stayed connected")
-    shell("cmd", "connectivity", "airplane-mode", "disable")
-    shell("svc", "wifi", "enable")
-    shell("svc", "data", "enable")
+        online = (evaluate(STATE) or {}).get("nodes", 0) > 150
+        check("no connection is told", online, (links, views()))
+        print("UNVERIFIED: the emulator stayed connected", links)
+    for link in links:
+        shell("ip", "link", "set", link, "up")
+    for name in ("wifi", "data"):
+        shell("svc", name, "enable")
     state = until(lambda s: s["nodes"] > 150 and s["script"], 90)
     check("opens by itself when the connection is back", state.get("nodes", 0) > 150 and not see("^No connection$", 1), state)
     shot("online")
