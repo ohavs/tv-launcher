@@ -29,13 +29,18 @@ import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * YouTube on TV (youtube.com/tv) in a WebView, an app of its own next to the regular one. The page is told it runs on a TV;
@@ -57,6 +62,7 @@ class MainActivity : ComponentActivity() {
     private var backHeld = false
     private var toastJob: Job? = null
     private var waiting: Job? = null
+    private var probing: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -295,6 +301,12 @@ class MainActivity : ComponentActivity() {
         arrived()
         old?.abort()
         web?.visibility = View.INVISIBLE
+        // Android only tells when the TV's own network comes back, not when the internet behind it does.
+        probing?.cancel()
+        probing = lifecycleScope.launch {
+            do delay(8000) while (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !reachable())
+            again()
+        }
         if (panel?.isShowing == true) return
         val p = panel()
         p.setOnCancelListener { finish() }
@@ -308,8 +320,18 @@ class MainActivity : ComponentActivity() {
 
     private fun again() {
         if (!offline) return
+        probing?.cancel()
         panel?.dismiss()
         load()
+    }
+
+    private suspend fun reachable() = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = URL("https://www.youtube.com/generate_204").openConnection() as HttpURLConnection
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            try { conn.responseCode == 204 } finally { conn.disconnect() }
+        }.getOrDefault(false)
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {

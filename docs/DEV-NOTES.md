@@ -120,7 +120,8 @@
   `OldWebView.kt` loads the `/tv` document itself (`shouldInterceptRequest`), puts the script first with the page's own CSP nonce, and
   talks through `addJavascriptInterface`. Below Chrome 80 → a panel that sends to the store.
   Old WebViews run `shouldInterceptRequest` one at a time: a connect that hangs blocked "Try again" → own thread, 20 s, `abort()`.
-- A network that leads nowhere gives no error for minutes: 25 s without a page → "No connection" (`WAIT_MS`).
+- A network that leads nowhere gives no error for minutes: 25 s without a page → "No connection" (`WAIT_MS`). While that shows, the app
+  asks YouTube every 8 s and opens by itself; the WebView keeps half-open connections, so it can take another round or two.
 - CI: TV images refuse adb unless the key exists before the emulator starts; `adb wait-for-device shell` dies when the connection drops
   during boot, so poll. The images have no root and keep their cable: the emulator runs under the group `tvnet`, and iptables cuts that group off
   (HttpURLConnection goes around a dead proxy, so a proxy is no test). A guest's video is sometimes ended by YouTube → tried once more.

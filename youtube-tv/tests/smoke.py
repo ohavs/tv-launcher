@@ -289,9 +289,9 @@ def run():
     choose("^Try again$")
     check("still none, told again", see("^No connection$", 45), views())
     cut("-D")
-    choose("^Try again$")
-    state = until(lambda s: s["nodes"] > 150 and s["script"], 60)
-    check("opens after trying again", state.get("nodes", 0) > 150 and not see("^No connection$", 1), state)
+    # Connections that were being tried meanwhile hold up the WebView for a while: it may be told once more before it opens.
+    state = until(lambda s: s["nodes"] > 150 and s["script"], 150)
+    check("opens by itself when the connection is back", state.get("nodes", 0) > 150 and not see("^No connection$", 1), (state, views()))
     shot("online")
 
     if "locale" in shell("cmd", "-l") and "Can't find" not in shell("cmd", "locale", "set-app-locales", APP, "--user", "0", "--locales", "iw"):
