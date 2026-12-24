@@ -6,7 +6,16 @@
 - L4 confirmed by user (2026-11-07): signed in, no ads in the account.
 - TV is set to: layout **Clock**, font Oswald, **our screensaver after 1 min**, photo every 1 min, cameras primary = channel 2.
 
-## Last session (2026-12-22, night) — Tube: YouTube's new design + features
+## Last session (2026-12-24) — Tube: cut picture in the small windows
+- User (screenshot): the floating window showed the video cut at the top and black below; the mini player inside the app too; it came
+  right by itself after going in and out.
+- Cause: the site moves its player without resizing it, and the app cut the page at the old place. Reproduced on a stand-in page; what
+  set it off on the phone is not known. Now the page holds the player and reports every move; tall videos are no longer cut either.
+- Released **yt-v1.0.33** (CI #33; the update check was run a second time: its tap on Android's installer got lost, the check now repeats it).
+- User to confirm on the phone: small windows after scrolling, turning the phone, typing a comment.
+- No answer yet: which of the ideas below to build.
+
+## Session before (2026-12-22, night) — Tube: YouTube's new design + features
 - User: no ads, works well → "exactly like YouTube's new design" and more features. Chosen: the official Nov 2026 look; dislikes + more
   skips; floating window whenever something plays; hide Shorts with two separate switches (tab / among the videos); ideas, "think big".
 - Done: tabs row (Home, Subs, Music, Live, Podcasts, More), icons-only bottom bar with +, Home cards with like / comments / save,
