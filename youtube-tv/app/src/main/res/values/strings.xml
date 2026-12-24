@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name" translatable="false">Tube</string>
+    <string name="hint">Hold Back for settings and updates</string>
+    <string name="menu">Tube</string>
+    <string name="version">Version %1$s</string>
+    <string name="sponsors_on">Skip sponsored parts: on</string>
+    <string name="sponsors_off">Skip sponsored parts: off</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="checking">Checking…</string>
+    <string name="check_failed">Could not check: %1$s</string>
+    <string name="up_to_date">You have the newest version, %1$s.</string>
+    <string name="regular">Open the regular YouTube</string>
+    <string name="close">Close</string>
+    <string name="exit">Exit</string>
+    <string name="retry">Try again</string>
+    <string name="later">Later</string>
+    <string name="update_title">Update available</string>
+    <string name="update_versions">Version %1$s is ready. You have %2$s.</string>
+    <string name="update_now">Update</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="allow_installs">Allow Tube to install apps. The update continues when you come back.</string>
+    <string name="downloading">Downloading %1$d%%</string>
+    <string name="installing">Installing…</string>
+    <string name="offline">No connection</string>
+    <string name="offline_more">YouTube could not be reached. It opens by itself when the connection is back.</string>
+    <string name="old_webview">This TV needs one update first</string>
+    <string name="old_webview_more">“Android System WebView” is too old (%1$s). Update it in the Play Store and open Tube again.</string>
+    <string name="no_store">There is no Play Store on this TV</string>
+    <string name="skipped_sponsor">Sponsor skipped</string>
+    <string name="skipped_selfpromo">Self-promotion skipped</string>
+</resources>

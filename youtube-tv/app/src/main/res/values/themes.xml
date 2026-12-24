@@ -1,0 +1,17 @@
+<resources>
+    <color name="text">#F1F1F1</color>
+    <color name="text_dim">#AAAAAA</color>
+    <color name="panel">#F2212121</color>
+    <color name="red">#FF0033</color>
+    <color name="icon_bg">#E60026</color>
+    <style name="Theme.Tube" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">@color/red</item>
+    </style>
+    <style name="Theme.Tube.Panel" parent="android:Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+    </style>
+</resources>

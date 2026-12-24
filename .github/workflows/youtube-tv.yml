@@ -1,0 +1,119 @@
+name: Build & Release YouTube TV app
+
+# The standalone YouTube for Android TVs. Separate from TV Home (release.yml), which ignores this folder.
+# main: build, check on emulators, publish. claude/ytv* branches: the same without publishing.
+on:
+  push:
+    branches: [main, 'claude/ytv*']
+    paths:
+      - 'youtube-tv/**'
+      - '.github/workflows/youtube-tv.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-youtube-tv-${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: youtube-tv
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Build signed APK
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk tube-tv.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs tube-tv.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: youtube-tv/tube-tv.apk
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Android 11, 14 and 16: what a simple TV may have.
+        image: ['android-30;android-tv;x86', 'android-34;android-tv;x86', 'android-36;android-tv;x86_64']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: youtube-tv
+
+      - name: Check it on an emulator
+        env:
+          SHOTS: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;${{ matrix.image }}"
+          (yes || true) | "$sdk/sdkmanager" emulator platform-tools "$image" > /dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" && mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n tv -k "$image" -d tv_1080p
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/emulator/emulator" -avd tv -memory 3072 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          pip install -q websocket-client pillow
+          mkdir -p smoke && python -u tests/smoke.py tube-tv.apk smoke
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ strategy.job-index }}
+          path: youtube-tv/smoke
+          if-no-files-found: ignore
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: emulator
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: youtube-tv
+
+      # --latest=false: TV Home's updater reads releases/latest, which must stay a TV Home release.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ytv-v1.0.${{ github.run_number }}" tube-tv.apk \
+            --title "Tube (Android TV) 1.0.${{ github.run_number }}" \
+            --notes "$(git log -1 --pretty=%s)" \
+            --latest=false

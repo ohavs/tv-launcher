@@ -1,0 +1,6 @@
+<!-- The regular YouTube's colours the other way round: like it, and not to be mistaken for it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M40,37 H68 A9,9 0 0 1 77,46 V62 A9,9 0 0 1 68,71 H40 A9,9 0 0 1 31,62 V46 A9,9 0 0 1 40,37 z" />
+    <path android:fillColor="#E60026" android:pathData="M48.5,45 L64,54 L48.5,63 z" />
+</vector>

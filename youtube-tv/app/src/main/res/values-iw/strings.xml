@@ -1,0 +1,30 @@
+<resources>
+    <string name="hint">לחיצה ארוכה על "חזור" פותחת הגדרות ועדכונים</string>
+    <string name="menu">Tube</string>
+    <string name="version">גרסה %1$s</string>
+    <string name="sponsors_on">דילוג על חסויות: פועל</string>
+    <string name="sponsors_off">דילוג על חסויות: כבוי</string>
+    <string name="check_updates">בדוק עדכונים</string>
+    <string name="checking">בודק…</string>
+    <string name="check_failed">הבדיקה נכשלה: %1$s</string>
+    <string name="up_to_date">מותקנת הגרסה האחרונה, %1$s.</string>
+    <string name="regular">פתיחת YouTube הרגיל</string>
+    <string name="close">סגירה</string>
+    <string name="exit">יציאה</string>
+    <string name="retry">ניסיון חוזר</string>
+    <string name="later">אחר כך</string>
+    <string name="update_title">יש עדכון</string>
+    <string name="update_versions">גרסה %1$s מוכנה. מותקנת %2$s.</string>
+    <string name="update_now">עדכון</string>
+    <string name="update_failed">העדכון נכשל: %1$s</string>
+    <string name="allow_installs">יש לאשר ל-Tube להתקין אפליקציות. העדכון ימשיך כשתחזרו לכאן.</string>
+    <string name="downloading">מוריד %1$d%%</string>
+    <string name="installing">מתקין…</string>
+    <string name="offline">אין חיבור לאינטרנט</string>
+    <string name="offline_more">לא ניתן להגיע ל-YouTube. האפליקציה תיפתח לבד כשהחיבור יחזור.</string>
+    <string name="old_webview">צריך לעדכן רכיב אחד בטלוויזיה</string>
+    <string name="old_webview_more">הרכיב "Android System WebView" ישן מדי (%1$s). עדכנו אותו בחנות Play ופתחו שוב את Tube.</string>
+    <string name="no_store">אין בטלוויזיה הזו חנות Play</string>
+    <string name="skipped_sponsor">דילגתי על קטע חסות</string>
+    <string name="skipped_selfpromo">דילגתי על קידום עצמי</string>
+</resources>
