@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var toast: TextView
     private lateinit var spinner: ProgressBar
+    private lateinit var cover: View
     private lateinit var prefs: Prefs
     private var web: WebView? = null
     private var send: ((String) -> Unit)? = null
@@ -75,8 +76,11 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
         }
         spinner = ProgressBar(this).apply { visibility = View.GONE }
+        // Over the page until it is there: a hidden WebView would never say that it has something to show, and would lose the focus.
+        cover = View(this).apply { setBackgroundColor(Color.BLACK) }
         root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
+            addView(cover, FrameLayout.LayoutParams(-1, -1))
             addView(spinner, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
             addView(toast, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(28); marginEnd = dp(36) })
         }
@@ -134,6 +138,7 @@ class MainActivity : ComponentActivity() {
     /** A TV can be on a network that leads nowhere: then no error comes, for minutes. */
     private fun load() {
         offline = false
+        cover.visibility = View.VISIBLE
         spinner.visibility = View.VISIBLE
         old?.abort()
         web?.loadUrl(HOME)
@@ -149,6 +154,7 @@ class MainActivity : ComponentActivity() {
     private fun arrived() {
         waiting?.cancel()
         spinner.visibility = View.GONE
+        cover.visibility = View.GONE
     }
 
     private fun webViewPackage(): PackageInfo? = runCatching { WebViewCompat.getCurrentWebViewPackage(this) }.getOrNull()
@@ -300,7 +306,7 @@ class MainActivity : ComponentActivity() {
         offline = true
         arrived()
         old?.abort()
-        web?.visibility = View.INVISIBLE
+        cover.visibility = View.VISIBLE
         // Android only tells when the TV's own network comes back, not when the internet behind it does.
         probing?.cancel()
         probing = lifecycleScope.launch {
@@ -382,11 +388,11 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
-            if (!offline) { arrived(); view.visibility = View.VISIBLE }
+            if (!offline) arrived()
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            if (!offline) view.visibility = View.VISIBLE
+            if (!offline) arrived()
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

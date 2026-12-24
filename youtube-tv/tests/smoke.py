@@ -292,6 +292,10 @@ def run():
     # Connections that were being tried meanwhile hold up the WebView for a while: it may be told once more before it opens.
     state = until(lambda s: s["nodes"] > 150 and s["script"], 150)
     check("opens by itself when the connection is back", state.get("nodes", 0) > 150 and not see("^No connection$", 1), (state, views()))
+    before = state.get("focus")
+    key("DPAD_DOWN")
+    state = until(lambda s: s["focus"] != before, 10)
+    check("the remote still moves in the page", state.get("focus") != before, (before, state))
     shot("online")
 
     if "locale" in shell("cmd", "-l") and "Can't find" not in shell("cmd", "locale", "set-app-locales", APP, "--user", "0", "--locales", "iw"):
