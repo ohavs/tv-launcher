@@ -23,9 +23,13 @@ APK, OUT = sys.argv[1:3]
 UPDATE = "update" in sys.argv[3:]
 APP = "com.ohav.tubetv"
 problems = []
+AGAIN = ""  # before the names of the pictures when everything starts over
 STATE = """(() => { const v = document.querySelector('video'); return {url: location.href.slice(0, 90), nodes: document.querySelectorAll('*').length,
   text: document.body?.innerText.slice(0, 160) || '', script: !!window.__tvh, bridge: !!window.TubeBridge,
-  focus: (() => { const f = [...document.querySelectorAll('.zylon-focus')].pop(); return f ? f.tagName + ' ' + f.className.slice(0, 60) + ' ' + JSON.stringify(f.getBoundingClientRect().toJSON()).slice(0, 60) : ''; })(),
+  focus: (() => { const f = [...document.querySelectorAll('.zylon-focus')].pop(); let e = f;
+    while (e && !e.innerText.trim()) e = e.parentElement;  // a tile's picture has no text, the tile has
+    return f ? f.tagName + ' ' + JSON.stringify(f.getBoundingClientRect().toJSON()).slice(0, 60) + ' ' + e?.innerText.slice(0, 80) : ''; })(),
+  error: v && v.error ? v.error.code + ' ' + v.error.message : '',
   ad: !!document.querySelector('.ad-showing, .ytLrAdPreview, ytlr-ad-preview-renderer'), t: v ? v.currentTime : -1, paused: v ? v.paused : true, size: v ? [v.videoWidth, v.videoHeight] : null}; })()"""
 
 
@@ -81,6 +85,23 @@ def until(ok, seconds=40):
     return state
 
 
+def follow(t, seconds):
+    """Watches until the video is at t: (did YouTube leave it?, the last few states)."""
+    seen, end = [], time.time() + seconds
+    while time.time() < end:
+        try:
+            s = evaluate(STATE) or {}
+        except Exception as e:
+            s = {"text": type(e).__name__, "url": "/watch"}
+        seen = (seen + [(s.get("t", -1), s.get("paused"), s.get("error"), s.get("text", "")[:90])])[-4:]
+        if "/watch" not in s.get("url", ""):
+            return True, seen
+        if s.get("t", -1) > t:
+            break
+        time.sleep(1)
+    return False, seen
+
+
 def check(name, ok, detail=""):
     print("PASS" if ok else "FAIL", name, detail if not ok else "", flush=True)
     if not ok:
@@ -88,6 +109,7 @@ def check(name, ok, detail=""):
 
 
 def shot(name):
+    name = AGAIN + name
     image = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
     image.save(f"{OUT}/{name}.png")
     if os.environ.get("SHOTS") == "1":
@@ -239,20 +261,22 @@ def run():
         state = until(lambda s: s["t"] > at + 35, 20)
         check("a sponsored part is jumped over", state["t"] > at + 35, (at, state))
         shot("skipped")
-        # An emulator decodes 4K in software: it takes its time to go on. YouTube also ends a guest's video now and then
-        # and goes back to where it was opened from: then once more, without a skip and with one.
-        state = evaluate(STATE)
-        later = until(lambda s: s["t"] > state["t"] + 3 or "/watch" not in s["url"], 40)
-        if "/watch" not in later["url"]:
-            print("  YouTube left the video:", later["url"][-50:], repr(later["text"][:80]))
+        # An emulator decodes 4K in software: it takes its time to go on.
+        at = evaluate(STATE)["t"]
+        gone, seen = follow(at + 3, 40)
+        if gone:
+            # YouTube ends a guest's video on some of these computers. Is it that, or the skip? The same video without one.
+            print("  YouTube left the video after the skip:", seen)
             evaluate("(location.hash = '#/watch?v=dQw4w9WgXcQ', 1)")
-            state = until(lambda s: s["t"] > 3 and not s["paused"], 60)
-            at = state["t"]
-            evaluate("""(TubeBridge.onmessage({data: JSON.stringify({t: 'segments', id: 'dQw4w9WgXcQ', s: [[%f, %f, 'sponsor']]})}), 1)""" % (at + 1, at + 40))
-            state = until(lambda s: s["t"] > at + 35, 20)
-            later = until(lambda s: s["t"] > state["t"] + 3 or "/watch" not in s["url"], 40)
-        check("plays on after it", later["t"] > state["t"] + 3, (state, later))
-        evaluate("((f) => { TubeBridge.onmessage = (e) => { window.__got = e.data; f(e); }; return 1; })(TubeBridge.onmessage)")
+            until(lambda s: s["t"] > 1 and not s["paused"], 60)
+            gone, seen = follow(60, 120)
+            print("  without a skip:", "left too" if gone else "stayed", seen)
+            check("plays on after it (YouTube leaves only after the skip)", gone, seen)
+            print("UNVERIFIED: playing on after a skip, YouTube ends videos here also without one")
+            evaluate("(location.hash = '#/watch?v=dQw4w9WgXcQ', 1)")
+            until(lambda s: s["t"] > 1 and not s["paused"], 60)
+        else:
+            check("plays on after it", seen[-1][0] > at + 3, seen)
         left = evaluate("[document.querySelector('video').currentTime, document.querySelector('video').duration]")
         key("HOME")
         time.sleep(20)
@@ -395,6 +419,7 @@ try:
     if problems and "DEPENDENCY DIED" in shell("dumpsys", "activity", "exit-info", APP):
         print("AGAIN: Play services restarted and took the app with them; not counted:", [p[:60] for p in problems])
         problems.clear()
+        AGAIN = "again-"
         cut("-D", False)
         if UPDATE:
             adb("uninstall", APP)
