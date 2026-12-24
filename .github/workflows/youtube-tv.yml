@@ -84,7 +84,9 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           # TV images only let in a computer whose key is there before they start.
           mkdir -p "$HOME/.android" && { [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"; } && adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd tv -memory 3072 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+          # A group of its own, so that the test can take the network from the emulator alone.
+          sudo groupadd tvnet
+          sudo -E -u "$USER" -g tvnet env "PATH=$PATH" "ANDROID_HOME=$ANDROID_HOME" "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" "$ANDROID_HOME/emulator/emulator" -avd tv -memory 3072 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
           # The connection drops now and then while it starts.
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
           sleep 5 && adb wait-for-device

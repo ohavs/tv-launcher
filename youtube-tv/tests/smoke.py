@@ -121,6 +121,11 @@ def choose(text):
     return False
 
 
+def cut(how):
+    for tool in ("iptables", "ip6tables"):
+        subprocess.run(["sudo", tool, how, "OUTPUT", "!", "-o", "lo", "-m", "owner", "--gid-owner", "tvnet", "-j", "REJECT"], check=tool == "iptables")
+
+
 def on_top():
     return shell("dumpsys", "activity", "activities").split("ResumedActivity")[-1][:200]
 
@@ -226,11 +231,10 @@ def run():
         state = until(lambda s: s["t"] > at + 35, 20)
         check("a sponsored part is jumped over", state["t"] > at + 35, (at, state))
         shot("skipped")
-        time.sleep(4)
+        # An emulator decodes 4K in software: it takes its time to go on.
         state = evaluate(STATE)
-        time.sleep(4)
-        later = evaluate(STATE)
-        check("plays on after it", later["t"] > state["t"] + 1, (state, later))
+        later = until(lambda s: s["t"] > state["t"] + 3, 40)
+        check("plays on after it", later["t"] > state["t"] + 3, (state, later))
         evaluate("((f) => { TubeBridge.onmessage = (e) => { window.__got = e.data; f(e); }; return 1; })(TubeBridge.onmessage)")
         key("HOME")
         time.sleep(2)
@@ -259,17 +263,15 @@ def run():
     print("  back:", way)
     check("back leaves the video, then the app", len(way) > 1 and "watch" not in way[-2] or way == ["left the app"], way)
 
-    # No way to YouTube (a dead proxy: these images do not let their cable be pulled), then "Try again".
+    # No way to YouTube (the computer cuts off the emulator, which runs under a group of its own), then "Try again".
     shell("am", "force-stop", APP)
-    shell("settings", "put", "global", "http_proxy", "127.0.0.1:9")
-    time.sleep(3)
+    cut("-I")
     start()
     check("no connection is told", see("^No connection$", 40), views())
     shot("offline")
     choose("^Try again$")
     check("still none, told again", see("^No connection$", 20), views())
-    shell("settings", "put", "global", "http_proxy", ":0")
-    time.sleep(3)
+    cut("-D")
     choose("^Try again$")
     state = until(lambda s: s["nodes"] > 150 and s["script"], 60)
     check("opens after trying again", state.get("nodes", 0) > 150 and not see("^No connection$", 1), state)
@@ -310,5 +312,7 @@ crash = [l for l in errors if l.split()[2] in ours] + [l for l in log.splitlines
 if crash:
     problems.append("app crashed:\n" + "\n".join(crash[:40]))
 print("\n".join(l for l in log.splitlines() if " TubeTV" in l and "console" not in l)[-2500:])
+print("\n".join(l[:220] for l in log.splitlines() if re.search(r"(Killing|Force stopping|has died|Scheduling restart|am_kill|am_proc_died|WebViewUpdate|webviewupdate)", l) and re.search(APP + "|webview", l, re.I))[-3000:])
+print("\n".join(l.strip() for l in shell("dumpsys", "activity", "exit-info", APP).splitlines() if re.search("timestamp|reason|description", l))[:2500])
 if problems:
     sys.exit("failed: " + "\n".join(problems))
