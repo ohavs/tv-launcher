@@ -39,6 +39,11 @@ def key(*names):
     time.sleep(1)
 
 
+def why():
+    """Why Android closed the app the last time (Android 11+)."""
+    return [l.strip()[:200] for l in shell("dumpsys", "activity", "exit-info", APP).splitlines() if re.search("timestamp|reason|description", l)][:3]
+
+
 def evaluate(js):
     pid = shell("pidof", APP).strip()
     if not pid:
@@ -144,7 +149,7 @@ def keeps_to_itself():
 
 
 def menu(opened_by):
-    check(f"menu opens: {opened_by}", see("^Version 1", 8), views())
+    check(f"menu opens: {opened_by}", see("^Version 1", 8), (why(), views()))
     shot(f"menu-{opened_by.split()[0]}")
 
 
@@ -160,7 +165,7 @@ def run():
         check("back leaves", APP not in on_top(), on_top())
         return
     state = until(lambda s: s["nodes"] > 150 and s["text"], 90)
-    check("YouTube on TV opens", state.get("nodes", 0) > 150 and "/tv" in state["url"], state)
+    check("YouTube on TV opens", state.get("nodes", 0) > 150 and "/tv" in state["url"], (state, why()))
     check("our script and bridge are in", state.get("script") and state.get("bridge"), state)
     print("  chip:", [l[-160:] for l in adb("logcat", "-d", "-s", "TubeTV:I").splitlines() if "chip" in l])
     shot("home")
@@ -231,17 +236,26 @@ def run():
         state = until(lambda s: s["t"] > at + 35, 20)
         check("a sponsored part is jumped over", state["t"] > at + 35, (at, state))
         shot("skipped")
-        # An emulator decodes 4K in software: it takes its time to go on.
+        # An emulator decodes 4K in software: it takes its time to go on. YouTube also ends a guest's video now and then
+        # and goes back to where it was opened from: then once more, without a skip and with one.
         state = evaluate(STATE)
-        later = until(lambda s: s["t"] > state["t"] + 3, 40)
+        later = until(lambda s: s["t"] > state["t"] + 3 or "/watch" not in s["url"], 40)
+        if "/watch" not in later["url"]:
+            print("  YouTube left the video:", later["url"][-50:], repr(later["text"][:80]))
+            evaluate("(location.hash = '#/watch?v=dQw4w9WgXcQ', 1)")
+            state = until(lambda s: s["t"] > 3 and not s["paused"], 60)
+            at = state["t"]
+            evaluate("""(TubeBridge.onmessage({data: JSON.stringify({t: 'segments', id: 'dQw4w9WgXcQ', s: [[%f, %f, 'sponsor']]})}), 1)""" % (at + 1, at + 40))
+            state = until(lambda s: s["t"] > at + 35, 20)
+            later = until(lambda s: s["t"] > state["t"] + 3 or "/watch" not in s["url"], 40)
         check("plays on after it", later["t"] > state["t"] + 3, (state, later))
         evaluate("((f) => { TubeBridge.onmessage = (e) => { window.__got = e.data; f(e); }; return 1; })(TubeBridge.onmessage)")
+        left = evaluate("[document.querySelector('video').currentTime, document.querySelector('video').duration]")
         key("HOME")
-        time.sleep(2)
+        time.sleep(20)
         start()
-        time.sleep(3)
         state = evaluate(STATE)
-        check("paused while away", state["t"] < later["t"] + 6, (later, state))
+        check("paused while away", state["t"] < left[0] + 12, (left, state))
         check("the page hears the app", "pause" in str(evaluate("window.__got")), evaluate("window.__got"))
     else:
         print("UNVERIFIED: YouTube did not play here:", state)
@@ -312,7 +326,7 @@ crash = [l for l in errors if l.split()[2] in ours] + [l for l in log.splitlines
 if crash:
     problems.append("app crashed:\n" + "\n".join(crash[:40]))
 print("\n".join(l for l in log.splitlines() if " TubeTV" in l and "console" not in l)[-2500:])
-print("\n".join(l[:220] for l in log.splitlines() if re.search(r"(Killing|Force stopping|has died|Scheduling restart|am_kill|am_proc_died|WebViewUpdate|webviewupdate)", l) and re.search(APP + "|webview", l, re.I))[-3000:])
+print("\n".join(l[:220] for l in log.splitlines() if re.search(r"(Fatal signal|>>> |Killing|Force stopping|has died|Scheduling restart|am_kill|am_proc_died|WebViewUpdate|webviewupdate)", l) and re.search(APP + "|webview", l, re.I))[-3000:])
 print("\n".join(l.strip() for l in shell("dumpsys", "activity", "exit-info", APP).splitlines() if re.search("timestamp|reason|description", l))[:2500])
 if problems:
     sys.exit("failed: " + "\n".join(problems))

@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       matrix:
         # What a simple TV may have, with the WebView its maker put in: 10 (too old, must say so), 11 (the old way in), 13, 14, 16.
-        image: ['android-29;android-tv;x86', 'android-30;android-tv;x86', 'android-33;android-tv;x86', 'android-34;android-tv;x86', 'android-36;android-tv;x86_64']
+        image: ['android-29;android-tv;x86', 'android-30;android-tv;x86', 'android-33;android-tv;x86', 'android-34;android-tv;x86', 'android-34;google-tv;x86', 'android-36;android-tv;x86_64']
     steps:
       - uses: actions/checkout@v4
 

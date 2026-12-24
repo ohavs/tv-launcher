@@ -26,6 +26,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
@@ -44,6 +45,7 @@ import org.json.JSONObject
 class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var toast: TextView
+    private lateinit var spinner: ProgressBar
     private lateinit var prefs: Prefs
     private var web: WebView? = null
     private var send: ((String) -> Unit)? = null
@@ -54,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private var offline = false
     private var backHeld = false
     private var toastJob: Job? = null
+    private var waiting: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,8 +68,10 @@ class MainActivity : ComponentActivity() {
             background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0xE6202124.toInt()) }
             visibility = View.GONE
         }
+        spinner = ProgressBar(this).apply { visibility = View.GONE }
         root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
+            addView(spinner, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
             addView(toast, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(28); marginEnd = dp(36) })
         }
         setContentView(root)
@@ -116,8 +121,27 @@ class MainActivity : ComponentActivity() {
         web = view
         root.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
         view.requestFocus()
-        view.loadUrl(HOME)
+        load()
         return true
+    }
+
+    /** A TV can be on a network that leads nowhere: then no error comes, for minutes. */
+    private fun load() {
+        offline = false
+        spinner.visibility = View.VISIBLE
+        web?.loadUrl(HOME)
+        waiting?.cancel()
+        waiting = lifecycleScope.launch {
+            delay(WAIT_MS)
+            Log.w(TAG, "page: no answer")
+            noConnection()
+            web?.stopLoading()
+        }
+    }
+
+    private fun arrived() {
+        waiting?.cancel()
+        spinner.visibility = View.GONE
     }
 
     private fun webViewPackage(): PackageInfo? = runCatching { WebViewCompat.getCurrentWebViewPackage(this) }.getOrNull()
@@ -266,6 +290,7 @@ class MainActivity : ComponentActivity() {
 
     private fun noConnection() {
         offline = true
+        arrived()
         web?.visibility = View.INVISIBLE
         if (panel?.isShowing == true) return
         val p = panel()
@@ -280,9 +305,8 @@ class MainActivity : ComponentActivity() {
 
     private fun again() {
         if (!offline) return
-        offline = false
         panel?.dismiss()
-        web?.loadUrl(HOME)
+        load()
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -332,6 +356,10 @@ class MainActivity : ComponentActivity() {
             if (request.isForMainFrame) { Log.w(TAG, "page: ${error.description}"); noConnection() }
         }
 
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            if (!offline) { arrived(); view.visibility = View.VISIBLE }
+        }
+
         override fun onPageFinished(view: WebView, url: String?) {
             if (!offline) view.visibility = View.VISIBLE
         }
@@ -347,6 +375,7 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "TubeTV"
         private const val HOME = "https://www.youtube.com/tv"
         private const val HOLD_MS = 500L
+        private const val WAIT_MS = 25_000L
         private const val DAY_MS = 20 * 60 * 60 * 1000L
         private val REGULAR = listOf("com.google.android.youtube.tv", "com.google.android.youtube")
         private val ORIGINS = setOf("https://www.youtube.com")
