@@ -10,6 +10,7 @@ on:
       - '*.cmd'
       - 'debloat.txt'
       - 'youtube-phone/**'
+      - 'youtube-tv/**'
       - '.github/workflows/**'
   workflow_dispatch:
 
