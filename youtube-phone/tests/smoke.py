@@ -749,10 +749,16 @@ def app():
     end = time.time() + 40
     while time.time() < end and "PackageInstaller" not in on_top():
         time.sleep(1)
-    press(r"^(Update|עדכון|עדכן)$")
-    end = time.time() + 40
-    while time.time() < end and version() == 1:
-        time.sleep(1)
+    for _ in range(3):  # a tap while Android's window is still opening gets lost
+        time.sleep(1.5)
+        if "PackageInstaller" in on_top():
+            press(r"^(Update|עדכון|עדכן)$")
+        end = time.time() + 20
+        while time.time() < end and version() == 1:
+            time.sleep(1)
+        if version() > 1:
+            break
+        print("  not installed yet:", on_top()[:120], [t for t, _ in views() if t][:12])
     print("  version is now", version())
     check("the update is installed", version() > 1)
 
