@@ -107,6 +107,20 @@
 - `adb shell input swipe` with a short duration sends no MOVE events on a busy emulator: use ~2000 ms.
 - Debug: `adb shell setprop log.tag.Tube DEBUG`, reopen → chrome://inspect.
 
+## YouTube for any Android TV (`youtube-tv/`, `com.ohav.tubetv`)
+- For other people's TVs. **Nothing here may touch TV Home**: `release.yml` ignores `youtube-tv/**` (every new top-level folder needs
+  such a line, or a push to main releases a TV Home update), releases are `ytv-v1.0.N` with `--latest=false`.
+- Same idea as TV Home's `YouTubeActivity` + `tvhome.js`, copied, not shared. Sits next to the regular YouTube: no link filters, no
+  remote buttons, no accessibility service, so the remote's YouTube key stays with the regular app.
+- Formats: a WebView answers "yes" to every codec, so YouTube picks AV1, which cheap chips decode in software (stutter). `Chip.kt` reads
+  the hardware decoders and their sizes, `tv.js` refuses the rest in `isTypeSupported` / `decodingInfo`; H.264 is never refused.
+- Holding Back (0.5 s) or Menu opens the app's panel; a short Back goes to the page as Escape on release. The page asks to exit through
+  `window.close`.
+- Needs a WebView with `DOCUMENT_START_SCRIPT` (90 on a bare Android 11 image is too old, 113 is fine) → else a panel that sends to the store.
+- CI: TV images refuse adb unless the key exists before the emulator starts; `adb wait-for-device shell` dies when the connection drops
+  during boot, so poll. A video opened by address has no way back: Back leaves the app, as on any TV. TV images are on `eth0`.
+- Debug: `adb shell setprop log.tag.TubeTV DEBUG`, reopen → chrome://inspect.
+
 ## Testing rules
 - **Never use `monkey` to launch apps** — it injects a random event (e.g. MEDIA_PLAY → Spotify starts playing).
   Launch with: `cmd package resolve-activity --brief -c android.intent.category.LEANBACK_LAUNCHER <pkg>` → `am start -n <component>`.
