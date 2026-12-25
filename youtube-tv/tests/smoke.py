@@ -30,6 +30,8 @@ STATE = """(() => { const v = document.querySelector('video'); return {url: loca
     while (e && !e.innerText.trim()) e = e.parentElement;  // a tile's picture has no text, the tile has
     return f ? f.tagName + ' ' + JSON.stringify(f.getBoundingClientRect().toJSON()).slice(0, 60) + ' ' + e?.innerText.slice(0, 80) : ''; })(),
   error: v && v.error ? v.error.code + ' ' + v.error.message : '',
+  fits: (() => { const q = document.querySelector('ytlr-app-background-container')?.getBoundingClientRect(); return q ? Math.abs(q.width - innerWidth) < 2 && Math.abs(q.height - innerHeight) < 2 && Math.abs(q.x) < 2 && Math.abs(q.y) < 2 : null; })(),
+  font: getComputedStyle(document.documentElement).fontSize + ' of ' + innerWidth + 'x' + innerHeight,
   ad: !!document.querySelector('.ad-showing, .ytLrAdPreview, ytlr-ad-preview-renderer'), t: v ? v.currentTime : -1, paused: v ? v.paused : true, size: v ? [v.videoWidth, v.videoHeight] : null}; })()"""
 
 
@@ -191,6 +193,7 @@ def run():
         return
     state = until(lambda s: s["nodes"] > 150 and s["text"], 90)
     check("YouTube on TV opens", state.get("nodes", 0) > 150 and "/tv" in state["url"], (state, why()))
+    check("the page fits the screen", state.get("fits"), (state.get("fits"), state.get("font")))
     check("our script and bridge are in", state.get("script") and state.get("bridge"), state)
     print("  chip:", [l[-160:] for l in adb("logcat", "-d", "-s", "TubeTV:I").splitlines() if "chip" in l])
     shot("home")
@@ -408,6 +411,7 @@ adb("logcat", "-c")
 shell("setprop", "log.tag.TubeTV", "DEBUG")
 shell("settings", "put", "global", "hide_error_dialogs", "1")
 shell("settings", "put", "secure", "user_setup_complete", "1")
+shell("settings", "put", "system", "font_scale", "1.2")  # as on a TV whose maker or owner made the text larger
 print("Performing Streamed", adb("install", "-r", APK))
 print("Android", shell("getprop", "ro.build.version.release").strip(), "WebView:", re.findall(r"Current WebView package[^\n]*", shell("dumpsys", "webviewupdate")))
 try:
