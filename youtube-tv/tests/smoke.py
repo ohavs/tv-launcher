@@ -394,9 +394,10 @@ def installer(seconds):
 def update():
     """The app finds the update by itself: first without the permission, then declined, then accepted."""
     start()
-    if not see("^Update available$", 45):
+    if not see("^Update available$", 90):  # late when the emulator has no connection at first; then it would come over the menu
         key("MENU")
-        choose("^Check for updates$")
+        if not see("^Update available$", 2):
+            choose("^Check for updates$")
         if not see("^Update available$", 60):
             print("UNVERIFIED: GitHub did not answer the update check:", views())
             return
