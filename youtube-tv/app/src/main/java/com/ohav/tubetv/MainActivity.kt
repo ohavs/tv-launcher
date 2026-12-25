@@ -114,6 +114,8 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.userAgentString = USER_AGENT
+            // The page is measured in text sizes: with the TV's text set larger, all of it would outgrow the screen.
+            settings.textZoom = 100
             webChromeClient = Chrome()
             webViewClient = Client()
         }
