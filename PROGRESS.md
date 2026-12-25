@@ -25,7 +25,8 @@
   "בדוק עדכונים", only formats the TV's chip decodes, works with an old WebView (no store there), "no connection" screen.
 - Released **ytv-v1.0.20** (CI #20; the same number as TV Home by chance). TV Home: no change under `app/`, no build, `releases/latest`
   still v1.0.20. Fixed after 1.0.11: updating on Android 11, "Try again" with an old WebView, opening by itself when the internet is back.
-- Checked on emulators: Android 10, 11, 13, 14, 16 and Google TV 14, a real update from inside the app too. 
+- Checked on emulators: Android 10, 11, 13, 14, 16 and Google TV 14, a real update from inside the app too.
+
 ## Session before (2026-12-24) — Tube: cut picture in the small windows
 - User (screenshot): the floating window showed the video cut at the top and black below; the mini player inside the app too; it came
   right by itself after going in and out.
