@@ -3,7 +3,7 @@
 ## Now
 - Live: **TV Home v1.0.20** on the TV (Google TV Streamer, `10.0.0.43:5555`). Repo https://github.com/ohavs/tv-launcher (public).
 - **Next: ROADMAP שלב G** (Google Photos/Drive) → 9 → L3 → phone. Stage P dropped by user (2026-11-09); dashboard motion stays.
-- **Tube for TV v1.0.28** (`youtube-tv/`, tags `ytv-v…`): for other people's Android TVs, separate from TV Home.
+- **Tube for TV v1.0.34** (`youtube-tv/`, tags `ytv-v…`): for other people's Android TVs, separate from TV Home.
 - L4 confirmed by user (2026-11-07): signed in, no ads in the account.
 - TV is set to: layout **Clock**, font Oswald, **our screensaver after 1 min**, photo every 1 min, cameras primary = channel 2.
 
@@ -15,7 +15,12 @@
 - Holding Back now also shows the TV's Android / WebView versions and measures, for a photo when something is off.
 - Released **ytv-v1.0.28** (CI #28; one emulator run a second time: the update offer came over the menu in the test, test fixed).
   TV Home: nothing changed, `releases/latest` still v1.0.20.
-- User to confirm on the Müller after updating: videos start with a picture, nothing cut.
+- Updating from inside the app failed there: "GitHub 403" (GitHub's API answers one address 60 times an hour, and that home shares its address).
+  Released **ytv-v1.0.34** (CI #34): finds updates by the repo's Git tags, no such limit. The version on the Müller (1.0.20) still has the old
+  check → one more install from USB. TV Home and the phone app have the same weakness, not changed.
+- User to confirm on the Müller after installing 1.0.34: videos start with a picture, nothing cut, "Check for updates" answers.
+- User asked about Xiaomi streamers (should work, Android 8+; not tried) and about personal data in the app (none; the repo is public and its
+  notes hold home addresses). Offered: a repo of its own for Tube. No answer yet.
 - Leftover: remote branch `claude/ytv-black` (experiment, never merge); deleting from the cloud session gives 403.
 
 ## Session before (2026-12-24, evening) — Tube for TV: a YouTube app of its own
