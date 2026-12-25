@@ -269,14 +269,15 @@ def run():
             print("  YouTube left the video after the skip:", seen)
             evaluate("(location.hash = '#/watch?v=dQw4w9WgXcQ', 1)")
             until(lambda s: s["t"] > 1 and not s["paused"], 60)
-            gone, seen = follow(60, 120)
-            print("  without a skip:", "left too" if gone else "stayed", seen)
-            check("plays on after it (YouTube leaves only after the skip)", gone, seen)
-            print("UNVERIFIED: playing on after a skip, YouTube ends videos here also without one")
-            evaluate("(location.hash = '#/watch?v=dQw4w9WgXcQ', 1)")
-            until(lambda s: s["t"] > 1 and not s["paused"], 60)
+            _, seen = follow(60, 120)
+            print("  without a skip:", seen)
+            if seen[-1][0] > 60:
+                check("plays on after it", False, "without a skip it does")
+            else:
+                print("UNVERIFIED: playing on after a skip, YouTube refuses the video here also without one")
         else:
             check("plays on after it", seen[-1][0] > at + 3, seen)
+        evaluate("((f) => { TubeBridge.onmessage = (e) => { window.__got = e.data; f(e); }; return 1; })(TubeBridge.onmessage)")
         left = evaluate("[document.querySelector('video').currentTime, document.querySelector('video').duration]")
         key("HOME")
         time.sleep(20)
