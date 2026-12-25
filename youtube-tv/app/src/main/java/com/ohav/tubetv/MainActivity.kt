@@ -228,7 +228,11 @@ class MainActivity : ComponentActivity() {
                 val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 if (playing) window.addFlags(flag) else window.clearFlags(flag)
             }
-            "size" -> pageSize = m.optString("text")
+            "size" -> {
+                pageSize = m.optString("text")
+                // YouTube runs after all, behind "No connection": a try that had been given up got through.
+                if (offline) { offline = false; probing?.cancel(); panel?.dismiss(); arrived() }
+            }
             "exit" -> finish()
         }
     }
