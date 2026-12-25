@@ -3,20 +3,29 @@
 ## Now
 - Live: **TV Home v1.0.20** on the TV (Google TV Streamer, `10.0.0.43:5555`). Repo https://github.com/ohavs/tv-launcher (public).
 - **Next: ROADMAP שלב G** (Google Photos/Drive) → 9 → L3 → phone. Stage P dropped by user (2026-11-09); dashboard motion stays.
-- **Tube for TV v1.0.20** (`youtube-tv/`, tags `ytv-v…`): for other people's Android TVs, separate from TV Home.
+- **Tube for TV v1.0.28** (`youtube-tv/`, tags `ytv-v…`): for other people's Android TVs, separate from TV Home.
 - L4 confirmed by user (2026-11-07): signed in, no ads in the account.
 - TV is set to: layout **Clock**, font Oswald, **our screensaver after 1 min**, photo every 1 min, cameras primary = channel 2.
 
-## Last session (2026-12-24, evening) — Tube for TV: a YouTube app of its own
+## Last session (2026-12-25) — Tube for TV on the Müller: cut picture, black videos
+- User installed 1.0.20 there; it works, signed in. Two faults:
+  1. The page was ~1.2× too big, cut at the top and right (photos). By the user it "sorted itself out" before any update; the cause on that TV
+     is not known. The app now measures the page and makes it fit.
+  2. Every video started black until Up was pressed. Reproduced on Android 11 (WebView 90): 4 of 10 starts; with the fix 0 of 39.
+- Holding Back now also shows the TV's Android / WebView versions and measures, for a photo when something is off.
+- Released **ytv-v1.0.28** (CI #28; one emulator run a second time: the update offer came over the menu in the test, test fixed).
+  TV Home: nothing changed, `releases/latest` still v1.0.20.
+- User to confirm on the Müller after updating: videos start with a picture, nothing cut.
+- Leftover: remote branch `claude/ytv-black` (experiment, never merge); deleting from the cloud session gives 403.
+
+## Session before (2026-12-24, evening) — Tube for TV: a YouTube app of its own
 - User wants the TV's YouTube on another TV (Müller, cheap, from the last year, Android without Google by its look: own launcher, APP STORE
   and mouse keys). **Hard condition: nothing at all changes on the user's own TV**, and the regular YouTube there is not replaced.
 - Built `youtube-tv/` (`com.ohav.tubetv`): own icon (YouTube's colours reversed), no ads, sponsor skipping, menu on holding Back / Menu,
   "בדוק עדכונים", only formats the TV's chip decodes, works with an old WebView (no store there), "no connection" screen.
 - Released **ytv-v1.0.20** (CI #20; the same number as TV Home by chance). TV Home: no change under `app/`, no build, `releases/latest`
   still v1.0.20. Fixed after 1.0.11: updating on Android 11, "Try again" with an old WebView, opening by itself when the internet is back.
-- Checked on emulators: Android 10, 11, 13, 14, 16 and Google TV 14, a real update from inside the app too. Not checked: signed-in use, a real cheap chip, installing on the Müller.
-- Open: photos of that TV's app list and ☰ menu (is there a file manager for a USB install?), its Android version.
-
+- Checked on emulators: Android 10, 11, 13, 14, 16 and Google TV 14, a real update from inside the app too. 
 ## Session before (2026-12-24) — Tube: cut picture in the small windows
 - User (screenshot): the floating window showed the video cut at the top and black below; the mini player inside the app too; it came
   right by itself after going in and out.
