@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
@@ -114,8 +115,9 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.userAgentString = USER_AGENT
-            // The page is measured in text sizes: with the TV's text set larger, all of it would outgrow the screen.
+            // The page has no room for the TV's "large text"; see also "size" in assets/tv.js.
             settings.textZoom = 100
+            settings.defaultFontSize = 16
             webChromeClient = Chrome()
             webViewClient = Client()
         }
@@ -210,6 +212,9 @@ class MainActivity : ComponentActivity() {
 
     // ---- the page --------------------------------------------------------------------------------
 
+    /** What the page measured, see "size" in assets/tv.js. */
+    private var pageSize = ""
+
     private fun onMessage(data: String) {
         val m = runCatching { JSONObject(data) }.getOrNull() ?: return
         when (m.optString("t")) {
@@ -223,6 +228,7 @@ class MainActivity : ComponentActivity() {
                 val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 if (playing) window.addFlags(flag) else window.clearFlags(flag)
             }
+            "size" -> pageSize = m.optString("text")
             "exit" -> finish()
         }
     }
@@ -257,7 +263,7 @@ class MainActivity : ComponentActivity() {
         if (panel?.isShowing == true) return
         val p = panel()
         fun fill() {
-            p.fill(getString(R.string.menu), getString(R.string.version, BuildConfig.VERSION_NAME), null, listOfNotNull(
+            p.fill(getString(R.string.menu), getString(R.string.version, BuildConfig.VERSION_NAME) + "\n" + about(), null, listOfNotNull(
                 Panel.Choice(getString(if (prefs.skipSponsors) R.string.sponsors_on else R.string.sponsors_off)) {
                     prefs.skipSponsors = !prefs.skipSponsors
                     loadSegments()
@@ -270,6 +276,13 @@ class MainActivity : ComponentActivity() {
         }
         fill()
         p.show()
+    }
+
+    /** For a photo of the screen when something is off on a TV nobody can connect to. */
+    private fun about(): String {
+        val m = resources.displayMetrics
+        val webView = webViewPackage()?.versionName?.substringBefore('.') ?: "—"
+        return "\u200EAndroid ${Build.VERSION.RELEASE} · WebView $webView · ${root.width}×${root.height} / ${m.density} · Aa ${resources.configuration.fontScale}\n\u200E$pageSize"
     }
 
     /** The regular YouTube app, when this TV has it. */

@@ -53,7 +53,8 @@ def why():
     return [l.strip()[:200] for l in shell("dumpsys", "activity", "exit-info", APP).splitlines() if re.search("timestamp|reason|description", l)][:3]
 
 
-def evaluate(js):
+def evaluate(js, first=None):
+    """The value of js in the page. first: a DevTools command (method, params) that holds while js runs."""
     pid = shell("pidof", APP).strip()
     if not pid:
         return None
@@ -63,6 +64,9 @@ def evaluate(js):
             continue
         ws = websocket.create_connection(page["webSocketDebuggerUrl"], suppress_origin=True, timeout=20)
         try:
+            if first:
+                ws.send(json.dumps({"id": 2, "method": "Page.enable"}))
+                ws.send(json.dumps({"id": 3, "method": first[0], "params": first[1]}))
             ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": js, "returnByValue": True, "awaitPromise": True, "userGesture": True}}))
             while True:
                 msg = json.loads(ws.recv())
@@ -194,6 +198,16 @@ def run():
     state = until(lambda s: s["nodes"] > 150 and s["text"], 90)
     check("YouTube on TV opens", state.get("nodes", 0) > 150 and "/tv" in state["url"], (state, why()))
     check("the page fits the screen", state.get("fits"), (state.get("fits"), state.get("font")))
+    # A browser whose own text size is 19 instead of 16, as on the Müller TV: too wide the moment the page sets its size, right after that.
+    wide, fixed = evaluate("""(async () => {
+      const box = () => Math.round(document.querySelector('ytlr-app-background-container').getBoundingClientRect().width);
+      document.documentElement.style.fontSize = Math.min(innerWidth / 1280, innerHeight / 720) * 100 + '%';
+      const wide = box();
+      await new Promise((r) => setTimeout(r, 500));
+      return [wide / innerWidth, box() / innerWidth];
+    })()""", ("Page.setFontSizes", {"fontSizes": {"standard": 19, "fixed": 13}})) or (0, 0)
+    check("a browser with larger text outgrows the screen (or the next check says nothing)", wide > 1.1, wide)
+    check("and the app puts it right", abs(fixed - 1) < 0.01, fixed)
     check("our script and bridge are in", state.get("script") and state.get("bridge"), state)
     print("  chip:", [l[-160:] for l in adb("logcat", "-d", "-s", "TubeTV:I").splitlines() if "chip" in l])
     shot("home")

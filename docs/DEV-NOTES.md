@@ -114,8 +114,11 @@
   remote buttons, no accessibility service, so the remote's YouTube key stays with the regular app.
 - Formats: a WebView answers "yes" to every codec, so YouTube picks AV1, which cheap chips decode in software (stutter). `Chip.kt` reads
   the hardware decoders and their sizes, `tv.js` refuses the rest in `isTypeSupported` / `decodingInfo`; H.264 is never refused.
-- YouTube on TV sizes everything in `rem`, so Android's font size scales the whole page out of the screen (cut at the top and right on the
-  Müller TV) → `settings.textZoom = 100`. The emulator checks run with `font_scale` 1.2. TV Home's YouTube has no such line (its TV is at 1.0).
+- YouTube on TV is laid out in `rem` and sets `<html style="font-size: 75%">` for its window, assuming 100% = 16px. On the Müller TV everything
+  was ~1.2× too big (cut at the top and right). A browser text size of 19 gives exactly that picture; Android's `font_scale` 1.2 does **not**
+  (only the letters grow; checked on six emulators), so why it is so on that TV is unknown → `fit()` in `tv.js` measures a rem and sets what the
+  page meant in px. `textZoom = 100` keeps the letters in their boxes. The app's panel shows the measures (window, rem → wanted) for a photo.
+- A hidden WebView never reports `onPageCommitVisible` and loses the focus → it is covered by a black view, not hidden.
 - Holding Back (0.5 s) or Menu opens the app's panel; a short Back goes to the page as Escape on release. The page asks to exit through
   `window.close`.
 - WebView without `DOCUMENT_START_SCRIPT` (83 on Android 10, 90 on 11; 101 on 13 has it): cheap TVs have no store, so it stays old →

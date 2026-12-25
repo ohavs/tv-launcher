@@ -17,6 +17,36 @@
   };
   ['playing', 'pause', 'ended', 'emptied'].forEach((n) => document.addEventListener(n, playState, true));
 
+  // ---- size -------------------------------------------------------------------------------------
+  // The page is laid out in rem and sets <html style="font-size: 75%"> for its window, taking for granted that 100% is 16px.
+  // On some TVs it is more, and everything outgrows the screen. So: see what came out, and set what the page meant.
+  const fit = () => {
+    const html = document.documentElement;
+    const percent = /^([\d.]+)%$/.exec(html.style.fontSize);
+    if (!percent) return; // not set by the page yet, or already ours
+    // It takes the window's size from innerWidth/innerHeight; less room than that must not cut it either.
+    const room = Math.min(html.clientWidth / innerWidth, html.clientHeight / innerHeight);
+    const want = percent[1] * 0.16 * (document.compatMode === 'CSS1Compat' && room > 0.5 && room < 0.995 ? room : 1);
+    const rem = () => {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;height:0;width:100rem';
+      html.appendChild(probe);
+      const width = probe.getBoundingClientRect().width / 100;
+      probe.remove();
+      return width;
+    };
+    const got = rem();
+    post({ t: 'size', text: `${innerWidth}×${innerHeight} (${html.clientWidth}×${html.clientHeight}) ${+got.toFixed(2)} → ${+want.toFixed(2)}` });
+    if (Math.abs(got / want - 1) < 0.005) return;
+    html.style.fontSize = want + 'px';
+    const now = rem();
+    if (now && Math.abs(now / want - 1) >= 0.005) html.style.fontSize = want * want / now + 'px';
+  };
+  window.addEventListener('DOMContentLoaded', () => {
+    new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    fit();
+  });
+
   // ---- formats ---------------------------------------------------------------------------------
   // The browser says yes to every format, also those it can only decode in software, and to any size.
   // YouTube then picks AV1, which a simple TV's processor can't keep up with. The app knows what the

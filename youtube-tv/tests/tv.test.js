@@ -52,6 +52,23 @@ const player = { adPlacements: [1], adSlots: [1], playerAds: [1], adBreakHeartbe
   const bare = await open({});
   assert.deepEqual(await can(bare, [AV1, VP9, LONG, H264]), [false, false, false, true]);
 
+  // Size: what the page means by 75% comes out as that, whatever the browser's own text size is, also after the window changes.
+  for (const standard of [16, 19, 20, 24]) {
+    const sized = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const cdp = await sized.context().newCDPSession(sized);
+    await cdp.send('Page.enable');
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard, fixed: 13 } });
+    await sized.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><body style="margin:0"><div style="width:80rem;height:45rem"></div>
+      <script>const size = () => { document.documentElement.style.fontSize = innerWidth / 12.8 + '%'; }; addEventListener('resize', size); setTimeout(size, 200);</script>` }));
+    await sized.addInitScript(script);
+    await sized.goto('https://www.youtube.com/tv');
+    const width = async () => { await sized.waitForTimeout(400); return Math.round(await sized.evaluate(() => document.querySelector('div').getBoundingClientRect().width)); };
+    assert.equal(await width(), 960, `text size ${standard}`);
+    await sized.setViewportSize({ width: 1280, height: 720 });
+    assert.equal(await width(), 1280, `text size ${standard}, resized`);
+    await sized.close();
+  }
+
   // Sponsored parts: jumped over once; coming back to one shows it; none when the app sends an empty list.
   await page.evaluate(() => { location.hash = '#/watch?v=aaaaaaaaaaa'; });
   await page.waitForFunction(() => window.sent.some((m) => m.t === 'video' && m.id === 'aaaaaaaaaaa'));
