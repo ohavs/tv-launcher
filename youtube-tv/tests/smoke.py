@@ -360,7 +360,13 @@ def run():
     cut("-D")
     # Connections that were being tried meanwhile hold up the WebView for a while: it may be told once more before it opens.
     state = until(lambda s: s["nodes"] > 150 and s["script"], 150)
-    check("opens by itself when the connection is back", state.get("nodes", 0) > 150 and not see("^No connection$", 1), (state, views()))
+    # The page can be there a moment before the app takes "No connection" off it.
+    for _ in range(5):
+        told = see("^No connection$", 1)
+        if not told:
+            break
+        time.sleep(1)
+    check("opens by itself when the connection is back", state.get("nodes", 0) > 150 and not told, (state, views()))
     before = state.get("focus")
     key("DPAD_DOWN")
     state = until(lambda s: s["focus"] != before, 10)
