@@ -17,6 +17,26 @@
   };
   ['playing', 'pause', 'ended', 'emptied'].forEach((n) => document.addEventListener(n, playState, true));
 
+  // ---- picture ----------------------------------------------------------------------------------
+  // Android 11's WebView (90) often starts a video without ever drawing it: sound, and a black screen until something else on the page
+  // changes. So for the first moments something does: a sheet nobody can see. The app redraws from its side too (MainActivity.redraw).
+  let sheet = null;
+  const draw = (e) => {
+    if (!(e.target instanceof HTMLVideoElement) || !document.body) return;
+    if (sheet) sheet.left = 30;
+    else {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483647;pointer-events:none';
+      const mine = sheet = { left: 30 };
+      const timer = setInterval(() => {
+        if (mine.left-- <= 0) { clearInterval(timer); el.remove(); sheet = null; return; }
+        el.style.background = `rgba(0,0,0,${mine.left % 2 ? 0.004 : 0.008})`;
+      }, 100);
+      document.body.appendChild(el);
+    }
+  };
+  ['playing', 'seeked'].forEach((n) => document.addEventListener(n, draw, true));
+
   // ---- size -------------------------------------------------------------------------------------
   // The page is laid out in rem and sets <html style="font-size: 75%"> for its window, taking for granted that 100% is 16px.
   // Where it is more, everything outgrows the screen. And in an Android WebView innerWidth, which the page goes by, grows with content

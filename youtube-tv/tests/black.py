@@ -200,7 +200,7 @@ for name in ("DPAD_CENTER", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER"
     key(name); time.sleep(1.5)
 if V in PAGE: print("page:", evaluate(PAGE[V]))
 black = total = 0
-for i, vid in enumerate(["dQw4w9WgXcQ", "aqz-KE-bpKQ", "dQw4w9WgXcQ", "jNQXAC9IVRw", "dQw4w9WgXcQ", "aqz-KE-bpKQ", "dQw4w9WgXcQ", "dQw4w9WgXcQ"]):
+for i, vid in enumerate(["dQw4w9WgXcQ"] * 10):
     evaluate("(location.hash = '#/browse?c=UCLA_DiR1FfKNvjuUpBHmylQ', 1)"); time.sleep(4)
     evaluate("(location.hash = '#/watch?v=%s', 1)" % vid)
     s = until(lambda s: s["t"] > 2 and not s["paused"] and "/watch" in s["url"], 25)
