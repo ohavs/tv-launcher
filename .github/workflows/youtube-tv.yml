@@ -1,10 +1,10 @@
-name: Build & Release YouTube TV app
+name: Black video experiment
 
 # The standalone YouTube for Android TVs. Separate from TV Home (release.yml), which ignores this folder.
 # main: build, check on emulators, publish. claude/ytv* branches: the same without publishing.
 on:
   push:
-    branches: [main, 'claude/ytv*']
+    branches: ['claude/ytv-black']
     paths:
       - 'youtube-tv/**'
       - '.github/workflows/youtube-tv.yml'
@@ -48,16 +48,12 @@ jobs:
           ./gradlew --no-daemon :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk tube-tv.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs tube-tv.apk
-          # The same app calling itself 1.0.1: the emulator updates it to the newest release for real. Never published.
-          BUILD_NUMBER=1 ./gradlew --no-daemon :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk first.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
           path: |
             youtube-tv/tube-tv.apk
-            youtube-tv/first.apk
 
   emulator:
     needs: build
@@ -66,7 +62,8 @@ jobs:
       fail-fast: false
       matrix:
         # What a simple TV may have, with the WebView its maker put in: 10 (too old, must say so), 11 (the old way in), 13, 14, 16.
-        image: ['android-29;android-tv;x86', 'android-30;android-tv;x86', 'android-33;android-tv;x86', 'android-34;android-tv;x86', 'android-34;google-tv;x86', 'android-36;android-tv;x86_64']
+        image: ['android-30;android-tv;x86']
+        variant: [NONE, NONE2, INV, LAYER, UP, TOP, DOM, OPA]
     steps:
       - uses: actions/checkout@v4
 
@@ -96,7 +93,7 @@ jobs:
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
           sleep 5 && adb wait-for-device
           pip install -q websocket-client pillow
-          mkdir -p smoke && python -u tests/smoke.py tube-tv.apk smoke && python -u tests/smoke.py first.apk smoke update
+          mkdir -p smoke && python -u tests/black.py tube-tv.apk smoke ${{ matrix.variant }}
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -105,26 +102,3 @@ jobs:
           path: youtube-tv/smoke
           if-no-files-found: ignore
 
-  publish:
-    if: github.ref == 'refs/heads/main'
-    needs: emulator
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: apk
-          path: youtube-tv
-
-      # --latest=false: TV Home's updater reads releases/latest, which must stay a TV Home release.
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "ytv-v1.0.${{ github.run_number }}" tube-tv.apk \
-            --title "Tube (Android TV) 1.0.${{ github.run_number }}" \
-            --notes "$(git log -1 --pretty=%s)" \
-            --latest=false

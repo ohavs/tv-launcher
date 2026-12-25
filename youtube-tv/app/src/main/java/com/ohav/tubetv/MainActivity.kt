@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
             old = OldWebView(view, script, USER_AGENT, ::onMessage, ::noConnection).also { send = it::send }
         }
         web = view
+        if (Log.isLoggable("TubeLAYER", Log.DEBUG)) view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         root.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
         view.requestFocus()
         load()
@@ -227,6 +228,13 @@ class MainActivity : ComponentActivity() {
                 playing = m.optBoolean("on")
                 val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 if (playing) window.addFlags(flag) else window.clearFlags(flag)
+                if (playing) lifecycleScope.launch {
+                    val view = web ?: return@launch
+                    if (Log.isLoggable("TubeINV", Log.DEBUG)) repeat(30) { view.invalidate(); delay(100) }
+                    if (Log.isLoggable("TubeUP", Log.DEBUG)) { delay(600)
+                        for (a in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) view.dispatchKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_DPAD_UP)) }
+                    if (Log.isLoggable("TubeTOP", Log.DEBUG)) { spinner.alpha = 0.02f; spinner.visibility = View.VISIBLE; delay(3000); spinner.visibility = View.GONE; spinner.alpha = 1f }
+                }
             }
             "size" -> pageSize = m.optString("text")
             "exit" -> finish()
