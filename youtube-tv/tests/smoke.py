@@ -402,6 +402,10 @@ def update():
             print("UNVERIFIED: GitHub did not answer the update check:", views())
             return
     shot("update")
+    if not re.search(r"update check: [1-9]\d* tags", adb("logcat", "-d", "-s", "TubeTV:I")):
+        print("UNVERIFIED: the update was found through GitHub's API, not by the tags")
+    else:
+        print("  found by the tags, without GitHub's API")
     choose("^Update$")
     time.sleep(3)
     check("asks for the permission to install", "settings" in on_top().lower(), on_top())

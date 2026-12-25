@@ -123,6 +123,9 @@
   Müller TV). The WebView misses that the video wants to be drawn; any change on the page or redraw of the view frees it, for the whole
   video. Tried on the emulator, 5 starts each: page change 0 black, `invalidate()` 0, something over it 0, Up key 0; `opacity` on the video
   still 1 → page change + `invalidate()`. 10, 13, 14 and 16 never showed it. `smoke.py` starts five videos and looks at the screen.
+- **Update check**: GitHub's API answers 60 times an hour per address, and a home may share its address with many (403 on the Müller TV) →
+  `Updater` reads the tags from `<repo>.git/info/refs?service=git-upload-pack` (no such limit, all tags at once), the API only if that
+  fails. The file has to stay named `tube-tv.apk`. TV Home and the phone app still use the API.
 - A hidden WebView never reports `onPageCommitVisible` and loses the focus → it is covered by a black view, not hidden.
 - Holding Back (0.5 s) or Menu opens the app's panel; a short Back goes to the page as Escape on release. The page asks to exit through
   `window.close`.
