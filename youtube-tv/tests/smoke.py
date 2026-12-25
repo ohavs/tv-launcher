@@ -201,10 +201,11 @@ def run():
     # A browser whose own text size is 19 instead of 16, as on the Müller TV: too wide the moment the page sets its size, right after that.
     wide, fixed = evaluate("""(async () => {
       const box = () => Math.round(document.querySelector('ytlr-app-background-container').getBoundingClientRect().width);
-      document.documentElement.style.fontSize = Math.min(innerWidth / 1280, innerHeight / 720) * 100 + '%';
+      const html = document.documentElement, width = html.clientWidth;
+      html.style.fontSize = Math.min(width / 1280, html.clientHeight / 720) * 100.01 + '%';
       const wide = box();
       await new Promise((r) => setTimeout(r, 500));
-      return [wide / innerWidth, box() / innerWidth];
+      return [wide / width, box() / width];
     })()""", ("Page.setFontSizes", {"fontSizes": {"standard": 19, "fixed": 13}})) or (0, 0)
     check("a browser with larger text outgrows the screen (or the next check says nothing)", wide > 1.1, wide)
     check("and the app puts it right", abs(fixed - 1) < 0.01, fixed)

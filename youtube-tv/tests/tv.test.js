@@ -69,6 +69,24 @@ const player = { adPlacements: [1], adSlots: [1], playerAds: [1], adBreakHeartbe
     await sized.close();
   }
 
+  // The same as on Android, where innerWidth grows with what sticks out; and a page that takes the window for 1.2 times as large.
+  for (const [standard, wrong] of [[16, 1], [19, 1], [16, 1.2], [19, 1.2]]) {
+    const context = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 2, isMobile: true });
+    const sized = await context.newPage();
+    const cdp = await context.newCDPSession(sized);
+    await cdp.send('Page.enable');
+    await sized.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><div style="width:80rem;height:45rem"></div>
+      <script>const size = () => { document.documentElement.style.fontSize = Math.min(innerWidth / 12.8, innerHeight / 7.2) * ${wrong} + '%'; }; addEventListener('resize', size); setTimeout(size, 200);</script>` }));
+    await sized.addInitScript(script);
+    await sized.goto('https://www.youtube.com/tv');
+    const width = async () => { await sized.waitForTimeout(500); return Math.round(await sized.evaluate(() => document.querySelector('div').getBoundingClientRect().width)); };
+    assert.equal(await width(), 960, `Android, text size 16, window x${wrong}`);
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard, fixed: 13 } });
+    await sized.evaluate(() => { document.documentElement.style.fontSize = '75.01%'; });
+    assert.equal(await width(), 960, `Android, text size ${standard}, window x${wrong}`);
+    await context.close();
+  }
+
   // Sponsored parts: jumped over once; coming back to one shows it; none when the app sends an empty list.
   await page.evaluate(() => { location.hash = '#/watch?v=aaaaaaaaaaa'; });
   await page.waitForFunction(() => window.sent.some((m) => m.t === 'video' && m.id === 'aaaaaaaaaaa'));

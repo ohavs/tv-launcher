@@ -19,14 +19,14 @@
 
   // ---- size -------------------------------------------------------------------------------------
   // The page is laid out in rem and sets <html style="font-size: 75%"> for its window, taking for granted that 100% is 16px.
-  // On some TVs it is more, and everything outgrows the screen. So: see what came out, and set what the page meant.
+  // Where it is more, everything outgrows the screen. And in an Android WebView innerWidth, which the page goes by, grows with content
+  // that sticks out. So: see what came out, and set what the page meant, but never more than 80 x 45 rem (its layout) have room for.
   const fit = () => {
     const html = document.documentElement;
     const percent = /^([\d.]+)%$/.exec(html.style.fontSize);
     if (!percent) return; // not set by the page yet, or already ours
-    // It takes the window's size from innerWidth/innerHeight; less room than that must not cut it either.
-    const room = Math.min(html.clientWidth / innerWidth, html.clientHeight / innerHeight);
-    const want = percent[1] * 0.16 * (document.compatMode === 'CSS1Compat' && room > 0.5 && room < 0.995 ? room : 1);
+    const room = document.compatMode === 'CSS1Compat' && Math.min(html.clientWidth / 80, html.clientHeight / 45);
+    const want = Math.min(percent[1] * 0.16, room || Infinity);
     const rem = () => {
       const probe = document.createElement('div');
       probe.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;height:0;width:100rem';
@@ -44,6 +44,7 @@
   };
   window.addEventListener('DOMContentLoaded', () => {
     new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    window.addEventListener('resize', fit);
     fit();
   });
 
