@@ -119,6 +119,10 @@
   (only the letters grow; checked on six emulators), so why it is so on that TV is unknown. Also: in an Android WebView `innerWidth`, which the page
   goes by, grows with content that sticks out (`clientWidth` does not) → `fit()` in `tv.js` measures a rem and sets what the page meant in px,
   at most what 80 × 45 rem have room for. `textZoom = 100` keeps the letters in their boxes. The app's panel shows the measures (window, rem → wanted) for a photo.
+- **Black video on Android 11 (WebView 90)**: 4 of 10 starts played with sound and no picture until a key was pressed (the same as on the
+  Müller TV). The WebView misses that the video wants to be drawn; any change on the page or redraw of the view frees it, for the whole
+  video. Tried on the emulator, 5 starts each: page change 0 black, `invalidate()` 0, something over it 0, Up key 0; `opacity` on the video
+  still 1 → page change + `invalidate()`. 10, 13, 14 and 16 never showed it. `smoke.py` starts five videos and looks at the screen.
 - A hidden WebView never reports `onPageCommitVisible` and loses the focus → it is covered by a black view, not hidden.
 - Holding Back (0.5 s) or Menu opens the app's panel; a short Back goes to the page as Escape on release. The page asks to exit through
   `window.close`.

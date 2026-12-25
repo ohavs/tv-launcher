@@ -17,7 +17,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import websocket
-from PIL import Image
+from PIL import Image, ImageStat
 
 APK, OUT = sys.argv[1:3]
 UPDATE = "update" in sys.argv[3:]
@@ -124,6 +124,13 @@ def shot(name):
         text = base64.b64encode(data.getvalue()).decode()
         for i in range(0, len(text), 3000):
             print(f"@@{name}@@{text[i:i + 3000]}")
+
+
+def dark():
+    """Whether the middle of the screen is black."""
+    image = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("L")
+    w, h = image.size
+    return ImageStat.Stat(image.crop((w // 4, h // 6, w * 3 // 4, h * 3 // 4))).mean[0] < 5
 
 
 def views():
@@ -265,6 +272,25 @@ def run():
             break
     check("back returns to the channel", "/browse" in state.get("url", "") and APP in on_top(), state)
     shot("channel")
+
+    # A video that plays is also seen, every time (Android 11 left the screen black until a key was pressed).
+    starts = []
+    for _ in range(5):
+        evaluate("(location.hash = '#/browse?c=UCLA_DiR1FfKNvjuUpBHmylQ', 1)")
+        time.sleep(3)
+        evaluate("(location.hash = '#/watch?v=dQw4w9WgXcQ', 1)")
+        state = until(lambda s: s["t"] > 2 and not s["paused"] and "/watch" in s["url"], 25)
+        if state.get("t", -1) > 2:
+            time.sleep(1)
+            starts.append("black" if dark() and not time.sleep(2) and dark() else "seen")
+            if starts[-1] == "black":
+                shot("black")
+    print("  video starts:", starts)
+    check("a playing video is on the screen", "black" not in starts, starts)
+    if len(starts) < 3:
+        print("UNVERIFIED: the picture of a video, YouTube played only", len(starts))
+    evaluate("(location.hash = '#/browse?c=UCLA_DiR1FfKNvjuUpBHmylQ', 1)")
+    time.sleep(3)
 
     # A video.
     evaluate("(location.hash = '#/watch?v=dQw4w9WgXcQ', 1)")

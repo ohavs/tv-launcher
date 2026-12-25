@@ -52,6 +52,26 @@ const player = { adPlacements: [1], adSlots: [1], playerAds: [1], adBreakHeartbe
   const bare = await open({});
   assert.deepEqual(await can(bare, [AV1, VP9, LONG, H264]), [false, false, false, true]);
 
+  // Picture: the sheet that makes the browser draw comes with a playing video, lets clicks through and goes away.
+  {
+    const p = await browser.newPage();
+    await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body><video></video>' }));
+    await p.addInitScript(script);
+    await p.goto('https://www.youtube.com/tv');
+    const sheets = () => p.evaluate(() => [...document.querySelectorAll('body > div')].filter((e) => e.style.position === 'fixed' && e.style.pointerEvents === 'none').length);
+    const say = (n) => p.evaluate((n) => { document.querySelector('video').dispatchEvent(new Event(n)); }, n);
+    assert.equal(await sheets(), 0);
+    await say('playing');
+    await say('seeked');
+    await p.waitForTimeout(500);
+    assert.equal(await sheets(), 1);
+    await p.waitForTimeout(3500);
+    assert.equal(await sheets(), 0);
+    await say('playing');
+    assert.equal(await sheets(), 1);
+    await p.close();
+  }
+
   // Size: what the page means by 75% comes out as that, whatever the browser's own text size is, also after the window changes.
   for (const standard of [16, 19, 20, 24]) {
     const sized = await browser.newPage({ viewport: { width: 960, height: 540 } });

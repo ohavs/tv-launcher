@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private var toastJob: Job? = null
     private var waiting: Job? = null
     private var probing: Job? = null
+    private var redrawing: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -227,6 +228,7 @@ class MainActivity : ComponentActivity() {
                 playing = m.optBoolean("on")
                 val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 if (playing) window.addFlags(flag) else window.clearFlags(flag)
+                redraw()
             }
             "size" -> {
                 pageSize = m.optString("text")
@@ -234,6 +236,15 @@ class MainActivity : ComponentActivity() {
                 if (offline) { offline = false; probing?.cancel(); panel?.dismiss(); arrived() }
             }
             "exit" -> finish()
+        }
+    }
+
+    /** See "picture" in assets/tv.js: often at the start, now and then later on. */
+    private fun redraw() {
+        redrawing?.cancel()
+        if (playing) redrawing = lifecycleScope.launch {
+            repeat(30) { web?.invalidate(); delay(100) }
+            while (true) { web?.invalidate(); delay(1000) }
         }
     }
 
