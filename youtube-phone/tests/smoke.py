@@ -820,6 +820,7 @@ else:
     print("no validated network, trying anyway")
 time.sleep(3)
 shell("setprop", "log.tag.Tube", "DEBUG")
+shell("settings", "put", "secure", "immersive_mode_confirmations", "confirmed")  # "Viewing full screen", shown once on a new phone, takes the first BACK
 shell("settings", "put", "global", "hide_error_dialogs", "1")  # "System UI isn't responding" would cover the app
 print(adb("install", "-r", APK))
 {"pages": pages, "playback": playback, "app": app}[PART]()

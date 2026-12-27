@@ -132,6 +132,8 @@ class MainActivity : ComponentActivity() {
         prefs = Prefs(this)
         told = prefs.forPage().toString()
         night = night()
+        // Re-created while a video filled the screen: Android would keep the new screen sideways for good.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         // Dev switch, adb only: `setprop log.tag.Tube DEBUG` → chrome://inspect.
         if (Log.isLoggable(TAG, Log.DEBUG)) WebView.setWebContentsDebuggingEnabled(true)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -817,7 +819,7 @@ class MainActivity : ComponentActivity() {
         private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
         private const val COVER_LIMIT_MS = 8000L
         private const val START_LIMIT_MS = 15_000L
-        private const val SWIPE_LIMIT_MS = 6000L
+        private const val SWIPE_LIMIT_MS = 9000L
         private val OFFLINE = setOf(WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO, WebViewClient.ERROR_PROXY_AUTHENTICATION)
         private val ORIGINS = setOf("https://m.youtube.com", "https://www.youtube.com")
 

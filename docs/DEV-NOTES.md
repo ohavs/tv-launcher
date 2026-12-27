@@ -60,7 +60,11 @@
   viewport made the site rearrange and stop the video.
 - Rotation → fullscreen: `requestFullscreen` without a tap is allowed only inside the `screen.orientation` change event. When the
   site's button isn't there yet (or the video is opened sideways) the page puts up a cover and asks for `gesture`; the app
-  dispatches a real tap on it (`lendTap`) and that tap allows it.
+  dispatches a real tap on it (`lendTap`) and that tap allows it. Swiping up on the video goes the same way (`onSwipeUp` → `do fullscreen`);
+  a touch on the seek bar belongs to the page only while the controls are up, so a swipe may start at the video's lower edge.
+- **Going on from where a video was left:** the place is in the card's data (`startTimeSeconds`, or the red line's `percentDurationWatched` /
+  `startPercent` × length), not in the link, and the player layer opens links → `learnPlaces` / `resumed` in `tube.js` add `&t=`. The app
+  sends `left{id,at,dur}` when a video is put away (the card was loaded before it); the latest word wins, from 98% on it starts over.
 - The page reports playback only when something changes, and 0 just before jumping to `&t=` → `opening` / `nowAt` in `MainActivity`.
 - Android re-creates the screen on font/wallpaper changes → video + position are in the saved state (same process only).
 - WebView also lacks `navigator.share` and voice search → bridged to Android's share sheet / speech dialog.
@@ -73,8 +77,9 @@
 - `load` of `<link>/<style>` is seen by capture listeners on `document`, never on `window`.
 - Site controls are on screen exactly while `#player-control-overlay` has `fadein` (~3 s).
 - App messages (page → app): `ready, video, skipped{from,category}, state, open{url,comments}, route{bar,pull}, back, mini, settings, share,
-  voice, touch, more, create, inbox{items}, notice{what,id}`; app → page: `segments, dislikes, settings, bare, away, do{c}`.
-- **New look (Nov 2026 app design)**, all in `tube.js`: `tube-tabbed` = pages with the tabs row, `tube-home` = card layout, `tube-topic` =
+  voice, touch, more, create, inbox{items}, notice{what,id}`; app → page: `segments, dislikes, settings, bare, away, left{id,at,dur}, do{c}`.
+- **New look (Nov 2026 app design)**, all in `tube.js`: `tube-tabbed` = pages with the tabs row (History and Subs only when signed in; `tube-past` =
+  History, which keeps the site's ⋮ menu), `tube-home` = card layout, `tube-topic` =
   Music/Live/Podcasts (the site's channel header hidden), `tube-up` = header and tabs scrolled away. Cards are the site's own
   (`ytm-video-with-context-renderer` or `yt-lockup-view-model`), rearranged by CSS grid + `display: contents`; only `.tube-acts` is ours.
 - **Moving without a reload:** the bottom bar comes from the `guide` answer (`pivotBarRenderer`) → `takeBars` adds hidden items for every
@@ -105,6 +110,9 @@
 - Emulators in CI: no network for a while after boot (wait for `VALIDATED`); two `input tap`s in a row are too slow for a double tap
   (start the first in the background); site controls hide after 3 s, so tap and act in one `adb shell` command.
 - `adb shell input swipe` with a short duration sends no MOVE events on a busy emulator: use ~2000 ms.
+- A new emulator shows Android's "Viewing full screen" notice once, and it takes the first BACK → `immersive_mode_confirmations=confirmed`.
+  The site's fullscreen button came ~20 s after the video there; a swipe before it waits 8 s for it.
+- Android keeps `requestedOrientation` when it re-creates the screen → reset in `onCreate`.
 - Debug: `adb shell setprop log.tag.Tube DEBUG`, reopen → chrome://inspect.
 
 ## YouTube for any Android TV (`youtube-tv/`, `com.ohav.tubetv`)

@@ -646,7 +646,7 @@
       wanted = true;
       tries = 0;
       clearTimeout(swipe);
-      swipe = setTimeout(() => { wanted = wanted && sideways(); }, 5000);
+      swipe = setTimeout(() => { wanted = wanted && sideways(); }, 8000);
       if (button()) borrowTap(); else asked = -1e9;
     };
     // Turned by filling the screen (button, swipe): nothing more is wanted, or leaving would lead straight back in.
