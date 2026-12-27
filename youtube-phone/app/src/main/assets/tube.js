@@ -75,15 +75,45 @@
       cleanPlayer(r);
       if (r.playerResponse && typeof r.playerResponse === 'object') cleanPlayer(r.playerResponse);
       if (r.watchNextResponse) strip(r.watchNextResponse);
-      if (r.responseContext && !PLAYER_KEYS.some((k) => k in r)) { strip(r); if (!watching) takeBars(r); }
+      if (r.responseContext && !PLAYER_KEYS.some((k) => k in r)) { strip(r); if (!watching) { takeBars(r); learnPlaces(r); } }
     } catch (e) {}
     return r;
+  };
+
+  // ---- where a video was left ---------------------------------------------------------------------
+  // The place behind a card's red line is in the card's data, not in its address, and an address is all the player layer gets.
+  const each = (node, key, found = []) => {
+    if (node && typeof node === 'object') for (const k in node) { if (k === key) found.push(node[k]); else each(node[k], key, found); }
+    return found;
+  };
+  const words = (t) => t?.simpleText || t?.content || (t?.runs || []).map((run) => run.text).join('');
+  const left = new Map(); // video → seconds; the latest word wins, the page's or the app's
+  const FINISHED = 0.98; // from here on it starts over
+  const clock = (text) => (/^\s*\d+(:\d\d)+\s*$/.test(text) ? text.split(':').reduce((sum, n) => sum * 60 + Number(n), 0) : 0);
+  const learnPlaces = (node) => {
+    if (!node || typeof node !== 'object') return;
+    const id = node.videoId || node.contentId;
+    if (!id || !(node.thumbnailOverlays || node.contentImage)) { for (const k in node) learnPlaces(node[k]); return; }
+    const part = Number(each(node, 'percentDurationWatched')[0] ?? each(node.contentImage, 'startPercent')[0]) / 100;
+    if (!part) return;
+    const length = Number(node.lengthSeconds) || clock(words(node.lengthText))
+      || [...each(node.thumbnailOverlays, 'thumbnailOverlayTimeStatusRenderer').map((b) => words(b.text)), ...each(node, 'thumbnailBadgeViewModel').map((b) => b.text)].map(clock).find(Boolean) || 0;
+    const at = Number(each(node.navigationEndpoint || node.rendererContext, 'startTimeSeconds')[0]) || part * length;
+    if (at) left.set(id, part >= FINISHED ? 0 : Math.floor(at));
+  };
+  /** The address of a video, from where it was left unless it names a place itself. */
+  const resumed = (href) => {
+    const url = new URL(href, location.href);
+    const at = isWatch(url) && !url.searchParams.has('t') && left.get(url.searchParams.get('v'));
+    if (at > 4) url.search += `&t=${at}s`;
+    return url.href;
   };
 
   // ---- places and actions: carried out by the site's own code -------------------------------------
   // Places the app's tabs and menus lead to are added to the data of the site's bottom bar as items nobody sees:
   // clicking one moves there without loading the page anew. [browse id, address, page type, log id, params]
   const PLACES = {
+    history: ['FEhistory', '/feed/history', 'BROWSE', 6827],
     subs: ['FEsubscriptions', '/feed/subscriptions', 'BROWSE', 96368],
     music: ['UC-9-kyTW8ZkZNDHQJ6FgpwQ', '/channel/UC-9-kyTW8ZkZNDHQJ6FgpwQ', 'CHANNEL', 3611],
     live: ['UC4R8DWoMoI7CAwX8_LjQHig', '/channel/UC4R8DWoMoI7CAwX8_LjQHig', 'CHANNEL', 3611],
@@ -94,6 +124,7 @@
     news: ['UCYfdidRxbB8Qhf0Nx7ioOYw', '/channel/UCYfdidRxbB8Qhf0Nx7ioOYw', 'CHANNEL', 3611],
     playables: ['FEmini_app_destination', '/playables', 'BROWSE', 204572],
   };
+  const PRIVATE = ['history', 'subs']; // nothing there when signed out
   const microphones = [];
   const takeBars = (r) => {
     const item = (name, label, [id, url, type, rootVe, params]) => ({
@@ -116,7 +147,7 @@
       if (at('tube-create') >= 0) continue;
       for (const [name, place] of Object.entries(PLACES)) {
         if (at(place[0]) >= 0) items[at(place[0])].pivotBarItemRenderer.targetId = 'tube-' + name;
-        else if (name !== 'subs' || signedIn()) items.push(item(name, name, place));
+        else if (!PRIVATE.includes(name) || signedIn()) items.push(item(name, name, place));
       }
       items.splice(at('FEshorts') + 1 || 1, 0, item('create', hebrew() ? 'יצירה' : 'Create', ['FEwhat_to_watch', '/', 'BROWSE', 3854]));
     }
@@ -248,7 +279,7 @@
     html.tube-tabbed ytm-app { padding-top: 96px !important; }
     html.tube-tabbed ytm-mobile-topbar-renderer { transition: top 180ms ease-out; border: 0 !important; box-shadow: none !important; }
     html.tube-tabbed.tube-up ytm-mobile-topbar-renderer { top: -48px !important; }
-    html.tube-tabbed .mobile-topbar-title, html.tube-tabbed .topbar-button-search-button ~ button { display: none !important; }
+    html.tube-tabbed .mobile-topbar-title, html.tube-tabbed:not(.tube-past) .topbar-button-search-button ~ button { display: none !important; }
     .tube-tabs { display: none; position: fixed; top: 48px; left: 0; right: 0; z-index: 3; height: 48px; box-sizing: border-box; padding: 6px; align-items: center;
       background: var(--tube-page); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; transition: top 180ms ease-out; }
     html.tube-tabbed .tube-tabs { display: flex; }
@@ -386,7 +417,7 @@
     if (url.pathname === location.pathname && url.hash) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    post({ t: 'open', url: url.href });
+    post({ t: 'open', url: resumed(url) });
   }, true);
 
   if (!watching) window.addEventListener('click', (e) => {
@@ -434,7 +465,7 @@
     window.addEventListener('touchstart', (e) => {
       const bar = onBar(e);
       shown = !!bar && !!document.querySelector('#player-control-overlay.fadein');
-      if (bar) post({ t: 'touch', bar: true }); // not the start of dragging the player down
+      if (shown) post({ t: 'touch', bar: true }); // not the start of dragging the player down or up
     }, { capture: true, passive: true });
     window.addEventListener('click', (e) => {
       const bar = shown && e.pointerType !== 'mouse' && onBar(e);
@@ -599,10 +630,7 @@
     const button = () => (wanted && !document.fullscreenElement && !away && mainVideo()?.videoWidth && !document.documentElement.classList.contains('tube-bare')
       ? document.querySelector('#player-container-id button.fullscreen-icon') : null);
     const enter = () => { const b = button(); if (b) { asked = performance.now(); b.click(); } };
-    screen.orientation.addEventListener('change', () => { wanted = sideways(); tries = 0; enter(); });
-    document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) wanted = false; });
-    setInterval(() => {
-      if (tries >= 3 || performance.now() - asked < 2500 || !button()) return;
+    const borrowTap = () => {
       tries++;
       asked = performance.now();
       const cover = document.createElement('div');
@@ -611,6 +639,21 @@
       document.body.append(cover);
       setTimeout(() => cover.remove(), 1000);
       post({ t: 'gesture' });
+    };
+    // Swiped up on the video. One that is still loading gets a few seconds to follow.
+    let swipe = 0;
+    commands.fullscreen = () => {
+      wanted = true;
+      tries = 0;
+      clearTimeout(swipe);
+      swipe = setTimeout(() => { wanted = wanted && sideways(); }, 5000);
+      if (button()) borrowTap(); else asked = -1e9;
+    };
+    // Turned by filling the screen (button, swipe): nothing more is wanted, or leaving would lead straight back in.
+    screen.orientation.addEventListener('change', () => { wanted = sideways() && !document.fullscreenElement; tries = 0; enter(); });
+    document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) wanted = false; });
+    setInterval(() => {
+      if (tries < 3 && performance.now() - asked > 2500 && button()) borrowTap();
     }, 500);
   }
 
@@ -624,7 +667,7 @@
     if (document.documentElement) { follow(); routed(); }
     if (location.host === 'm.youtube.com' && !belongsHere(location) && history.length > 1) {
       // The site moved by itself to a page of the other layer.
-      post({ t: 'open', url: location.href });
+      post({ t: 'open', url: resumed(location) });
       setTimeout(() => history.back(), 0);
       return;
     }
@@ -755,21 +798,22 @@
   // ---- the browsed page: tabs, cards, and what the app needs to know about it ----------------------
   if (!watching) {
     const WORDS = {
-      home: ['Home', 'דף הבית'], subs: ['Subs', 'מינויים'], music: ['Music', 'מוזיקה'], live: ['Live', 'שידור חי'], podcasts: ['Podcasts', 'פודקאסטים'], more: ['More', 'עוד'],
+      home: ['Home', 'דף הבית'], history: ['History', 'היסטוריה'], subs: ['Subs', 'מינויים'], music: ['Music', 'מוזיקה'], live: ['Live', 'שידור חי'], podcasts: ['Podcasts', 'פודקאסטים'], more: ['More', 'עוד'],
       like: ['Like', 'לייק'], comments: ['Comments', 'תגובות'], save: ['Save to Watch later', 'שמירה לצפייה בהמשך'], bell: ['Notifications', 'התראות'],
     };
     const say = (key) => WORDS[key][hebrew() ? 1 : 0];
-    const tabNow = () => (location.pathname === '/' ? 'home' : ['subs', 'music', 'live', 'podcasts'].find((name) => PLACES[name][1] === location.pathname));
+    const tabNow = () => (location.pathname === '/' ? 'home' : ['history', 'subs', 'music', 'live', 'podcasts'].find((name) => PLACES[name][1] === location.pathname));
 
     const showTabs = () => {
       const now = tabNow();
       const { classList } = document.documentElement;
       classList.toggle('tube-tabbed', !!now);
       classList.toggle('tube-home', now === 'home');
-      classList.toggle('tube-topic', !!now && now !== 'home' && now !== 'subs');
+      classList.toggle('tube-past', now === 'history'); // keeps the site's menu: clearing and pausing the history
+      classList.toggle('tube-topic', !!now && now !== 'home' && !PRIVATE.includes(now));
       if (!now || !document.body || !document.querySelector('ytm-pivot-bar-renderer')) return;
       let bar = document.querySelector('.tube-tabs');
-      const names = ['home', 'subs', 'music', 'live', 'podcasts', 'more'].filter((name) => name !== 'subs' || signedIn());
+      const names = ['home', 'history', 'subs', 'music', 'live', 'podcasts', 'more'].filter((name) => !PRIVATE.includes(name) || signedIn());
       const key = names.join() + hebrew();
       if (bar?.dataset.key !== key) {
         bar?.remove();
@@ -845,7 +889,7 @@
         const { id } = row.dataset;
         if (!button || !id) return;
         const { kind } = button.dataset;
-        if (kind === 'comments') post({ t: 'open', url: new URL('/watch?v=' + id, location.href).href, comments: true });
+        if (kind === 'comments') post({ t: 'open', url: resumed('/watch?v=' + id), comments: true });
         else if (!signedIn()) notice('signin');
         else change(kind, id, !marked[kind].has(id));
       });
@@ -872,11 +916,6 @@
 
     // ---- notifications: the mobile site has no page for them, so the app shows the list. The bell appears once YouTube answers.
     let unseen = null;
-    const each = (node, key, found = []) => {
-      if (node && typeof node === 'object') for (const k in node) { if (k === key) found.push(node[k]); else each(node[k], key, found); }
-      return found;
-    };
-    const words = (t) => t?.simpleText || t?.content || (t?.runs || []).map((run) => run.text).join('');
     const inbox = (data) => each(data, 'notificationRenderer').map((n) => {
       const to = n.navigationEndpoint || {};
       const id = to.watchEndpoint?.videoId || each(to, 'videoId')[0];
@@ -977,6 +1016,7 @@
       if (m.t === 'segments' && m.id === videoId) segments = m.s.map(([start, end, category]) => ({ start, end, category }));
       else if (m.t === 'bare') { document.documentElement?.classList.toggle('tube-bare', m.on); report(); }
       else if (m.t === 'dislikes') { if (m.id === currentId()) { disliked = m; dress(); } }
+      else if (m.t === 'left') left.set(m.id, m.at < m.dur * FINISHED ? Math.floor(m.at) : 0);
       else if (m.t === 'away') commands.away?.(m.on);
       else if (m.t === 'settings') follow(m.values);
       else if (m.t === 'do' && Object.hasOwn(commands, m.c)) commands[m.c](m);

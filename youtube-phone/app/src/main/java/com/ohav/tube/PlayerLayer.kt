@@ -43,6 +43,8 @@ class PlayerLayer(private val activity: Activity, private val listener: Listener
     interface Listener {
         fun onModeChanged(mode: Mode)
         fun onToggle()
+        /** Swiped up on the video: it should fill the screen. */
+        fun onSwipeUp()
         /** The small window was pushed off the side (pause) or pulled back (play on, if it was playing). */
         fun onAside(aside: Boolean)
         fun onClose()
@@ -335,12 +337,13 @@ class PlayerLayer(private val activity: Activity, private val listener: Listener
     private fun fullWidth() = pageWidth.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
 
     // ---- gestures --------------------------------------------------------------------------------
-    // Full: drag the video down to shrink it. Small: tap to open, drag to a corner or off a side, double tap or pinch to resize.
+    // Full: drag the video down to shrink it, swipe up to fill the screen. Small: tap to open, drag to a corner or off a side, double tap or pinch to resize.
     private val slop = ViewConfiguration.get(activity).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
     private var startedOnVideo = false
     private var dragging = false
+    private var swipingUp = false
     /** A finger has the small window. */
     private var holding = false
     private val grabbed = RectF()
@@ -423,6 +426,11 @@ class PlayerLayer(private val activity: Activity, private val listener: Listener
             MotionEvent.ACTION_POINTER_DOWN -> startedOnVideo = false
             MotionEvent.ACTION_MOVE -> {
                 val dy = e.y - downY
+                // Any way that is more up than sideways: a thumb moves in an arc.
+                if (startedOnVideo && -dy > slop * 1.5f && -dy > abs(e.x - downX)) {
+                    swipingUp = true
+                    return true
+                }
                 if (startedOnVideo && dy > slop * 1.5f && dy > abs(e.x - downX) * 1.5f) {
                     // A busy phone may deliver the whole drag as this one move, so it already counts.
                     dragging = true
@@ -441,6 +449,16 @@ class PlayerLayer(private val activity: Activity, private val listener: Listener
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (mode == Mode.MINI) return onMiniTouch(e)
+        if (swipingUp) {
+            velocity?.addMovement(e)
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                swipingUp = false
+                val (_, speed) = speed()
+                // Short is enough, unless the finger went back down.
+                if (e.actionMasked == MotionEvent.ACTION_UP && speed < dp(200) && (downY - e.y > dp(28) || speed < -dp(300))) listener.onSwipeUp()
+            }
+            return true
+        }
         if (!dragging) return mode == Mode.FULL
         velocity?.addMovement(e)
         when (e.actionMasked) {

@@ -171,6 +171,32 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   await wide.close();
   assert(!(await sent(page)).some((m) => m.t === 'gesture'));
 
+  // Swiped up on an upright phone: the same, at once; out of it, it stays out. While the video is still loading it follows a little later.
+  const upright = await open('watch', 'https://m.youtube.com/watch?v=aaaaaaaaaaa');
+  const gestures = () => upright.evaluate(() => window.sent.filter((m) => m.includes('gesture')).length);
+  await tell(upright, { t: 'do', c: 'fullscreen' });
+  assert.equal(await gestures(), 0);
+  await upright.evaluate(() => {
+    window.pressed = 0;
+    Object.defineProperty(document.querySelector('video'), 'videoWidth', { value: 640 });
+    const holder = document.createElement('div'); holder.id = 'player-container-id';
+    const button = document.createElement('button'); button.className = 'fullscreen-icon'; holder.append(button); document.body.append(holder);
+    button.addEventListener('click', () => { window.pressed++; document.documentElement.requestFullscreen(); });
+  });
+  await upright.waitForFunction(() => window.sent.includes('{"t":"gesture"}'), null, { timeout: 2000 });
+  await upright.waitForFunction(() => !document.querySelector('.tube-tap')); // nobody tapped
+  await tell(upright, { t: 'do', c: 'fullscreen' });
+  assert.equal(await gestures(), 2);
+  await upright.touchscreen.tap(200, 400);
+  await upright.waitForFunction(() => document.fullscreenElement && window.pressed === 1, null, { timeout: 3000 });
+  const turn = await upright.context().newCDPSession(upright); // the app turns the screen for it
+  await turn.send('Emulation.setDeviceMetricsOverride', { width: 850, height: 400, screenWidth: 850, screenHeight: 400, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+  await upright.waitForFunction(() => screen.orientation.type.startsWith('landscape') && document.fullscreenElement);
+  await upright.evaluate(() => document.exitFullscreen());
+  await upright.waitForTimeout(3000);
+  assert.deepEqual([await gestures(), await upright.evaluate(() => window.pressed)], [2, 1]);
+  await upright.close();
+
   // A video refused inside the page is loaded afresh, once.
   const refused = () => page.evaluate(() => {
     Object.assign(document.querySelector('#movie_player'), { getVideoData: () => ({ video_id: 'ddddddddddd' }), getPlayerResponse: () => ({ playabilityStatus: { status: 'UNPLAYABLE' } }) });
@@ -239,6 +265,17 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   await home.waitForFunction(() => window.sent.some((m) => { const x = JSON.parse(m); return x.t === 'route' && x.pull === true; }), null, { timeout: 5000 });
 
   // The app's look around the feed. This stand-in has the site's bar, microphone button and one card of each kind.
+  // Videos already begun, as the site's two kinds of cards tell it; the last one has a place of its own in its address.
+  const overlay = (percent, length) => [{ thumbnailOverlayTimeStatusRenderer: { text: { runs: [{ text: length }] } } }, { thumbnailOverlayResumePlaybackRenderer: { percentDurationWatched: percent } }];
+  const begun = { responseContext: {}, contents: [
+    { videoWithContextRenderer: { videoId: 'exact123456', thumbnailOverlays: overlay(50, '10:00'), navigationEndpoint: { watchEndpoint: { videoId: 'exact123456', startTimeSeconds: 303 } } } },
+    { compactVideoRenderer: { videoId: 'percent1234', lengthText: { simpleText: '1:00:00' }, thumbnailOverlays: overlay(25, '1:00:00'), navigationEndpoint: { watchEndpoint: { videoId: 'percent1234' } } } },
+    { lockupViewModel: { contentId: 'lockup12345', contentImage: { thumbnailViewModel: { overlays: [{ thumbnailBottomOverlayViewModel: { progressBar: { thumbnailOverlayProgressBarViewModel: { startPercent: 10 } }, badges: [{ thumbnailBadgeViewModel: { text: '20:00' } }] } }] } },
+      rendererContext: { commandContext: { onTap: { innertubeCommand: { watchEndpoint: { videoId: 'lockup12345' } } } } } } },
+    { videoWithContextRenderer: { videoId: 'finished123', thumbnailOverlays: overlay(100, '10:00'), navigationEndpoint: { watchEndpoint: { videoId: 'finished123' } } } },
+    // A chapter of a video never opened: a start, but no red line.
+    { videoWithContextRenderer: { videoId: 'chapter1234', thumbnailOverlays: overlay(undefined, '10:00'), moments: [{ watchEndpoint: { videoId: 'chapter1234', startTimeSeconds: 77 } }], navigationEndpoint: { watchEndpoint: { videoId: 'chapter1234' } } } },
+  ] };
   const bar = { responseContext: {}, items: [{ pivotBarRenderer: { items: ['FEwhat_to_watch', 'FEshorts', 'FElibrary'].map((id) => ({ pivotBarItemRenderer: { pivotIdentifier: id, targetId: 'x' } })) } }] };
   const card = (id, more = '') => `<ytm-rich-item-renderer><ytm-video-with-context-renderer><ytm-media-item><a href="/watch?v=${id}">still</a>${more}<div class="media-item-details"><div class="media-channel">face</div>
     <div class="media-item-info"><div class="media-item-metadata"><a href="/watch?v=${id}"><h3 class="media-item-headline"><span class="ytAttributedStringHost">Title</span></h3><div><ytm-badge-and-byline-renderer>${
@@ -261,14 +298,36 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   const feedPage = await open('browse', 'https://m.youtube.com/', undefined, { body: front, answer: () => status });
   await feedPage.waitForSelector('.tube-tabs button');
   const shown = (selector) => feedPage.evaluate((q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).map((e) => e.textContent), selector);
-  assert.deepEqual(await shown('.tube-tabs button'), ['Home', 'Subs', 'Music', 'Live', 'Podcasts', 'More']);
-  assert.deepEqual((await feedPage.evaluate(() => places.map((p) => p.pivotIdentifier))).slice(0, 5), ['FEwhat_to_watch', 'FEshorts', 'tube-create', 'FElibrary', 'FEsubscriptions']);
+  assert.deepEqual(await shown('.tube-tabs button'), ['Home', 'History', 'Subs', 'Music', 'Live', 'Podcasts', 'More']);
+  assert.deepEqual((await feedPage.evaluate(() => places.map((p) => p.pivotIdentifier))).slice(0, 6), ['FEwhat_to_watch', 'FEshorts', 'tube-create', 'FElibrary', 'FEhistory', 'FEsubscriptions']);
   assert.equal((await shown('.pivot-bar-item-tab')).length, 4);
   assert.deepEqual((await shown('.media-item-details .ytAttributedStringHost')).slice(0, 4), ['Title', 'Channel', '1.2M', '3d ago']);
   assert.equal(await feedPage.locator('.tube-acts').count(), 2); // a mix has nothing to like
   await feedPage.tap('.tube-tabs [data-name=music]');
   await feedPage.waitForFunction(() => location.pathname.startsWith('/channel/') && document.querySelector('.tube-tabs [data-name=music]').getAttribute('aria-selected') === 'true');
   assert.equal(await feedPage.evaluate(() => document.documentElement.classList.contains('tube-sub')), false);
+  await feedPage.tap('.tube-tabs [data-name=history]');
+  await feedPage.waitForFunction(() => location.pathname === '/feed/history' && document.querySelector('.tube-tabs [data-name=history]').getAttribute('aria-selected') === 'true');
+  assert.deepEqual(await feedPage.evaluate(() => ['tube-sub', 'tube-topic', 'tube-past'].map((c) => document.documentElement.classList.contains(c))), [false, false, true]);
+
+  // A video already begun opens from where it was left; the app's word, coming later, counts more than the card's.
+  const opened = async (address) => {
+    await feedPage.evaluate((a) => { const link = document.createElement('a'); link.href = a; link.id = 'begun'; link.textContent = 'begun'; link.style.cssText = 'position:fixed;top:300px;left:0;z-index:99'; document.body.append(link); }, address);
+    await feedPage.tap('#begun');
+    await feedPage.evaluate(() => document.querySelector('#begun').remove());
+    return (await sent(feedPage)).filter((m) => m.t === 'open').pop().url.split('.com')[1];
+  };
+  await feedPage.evaluate((data) => JSON.parse(data), JSON.stringify(begun));
+  assert.equal(await opened('/watch?v=exact123456&pp=a%3D%3D'), '/watch?v=exact123456&pp=a%3D%3D&t=303s');
+  assert.equal(await opened('/watch?v=percent1234'), '/watch?v=percent1234&t=900s');
+  assert.equal(await opened('/watch?v=lockup12345'), '/watch?v=lockup12345&t=120s');
+  for (const url of ['/watch?v=finished123', '/watch?v=chapter1234', '/watch?v=never123456', '/watch?v=exact123456&t=5s']) assert.equal(await opened(url), url);
+  await tell(feedPage, { t: 'left', id: 'exact123456', at: 480.7, dur: 600 });
+  assert.equal(await opened('/watch?v=exact123456'), '/watch?v=exact123456&t=480s');
+  await tell(feedPage, { t: 'left', id: 'exact123456', at: 599, dur: 600 });
+  assert.equal(await opened('/watch?v=exact123456'), '/watch?v=exact123456');
+  await feedPage.evaluate(() => { window.sent = window.sent.filter((m) => !m.includes('"open"')); });
+
   await feedPage.tap('.tube-tabs [data-name=home]');
   await feedPage.waitForFunction(() => location.pathname === '/');
   await feedPage.tap('.tube-tabs [data-name=more]');

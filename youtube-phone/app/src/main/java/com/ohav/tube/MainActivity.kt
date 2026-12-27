@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
     private val scripts = HashMap<Role, ScriptHandler>()
     /** What the pages were last told of the settings. */
     private var told = ""
+    /** When the video was last swiped up, to fill the screen. */
+    private var swipedUpAt = -SWIPE_LIMIT_MS
     /** Paused by pushing the small window off the side. */
     private var pausedAside = false
     private var night = 0
@@ -224,6 +226,7 @@ class MainActivity : ComponentActivity() {
             player.attach(it)
             watch = it
         }
+        rememberPlace()
         page.onResume()
         page.forgetHistory = true
         now = null
@@ -347,7 +350,8 @@ class MainActivity : ComponentActivity() {
                 pull.isEnabled = m.optBoolean("pull")
             }
             "back" -> if (role == Role.BROWSE) { if (browse.canGoBack()) browse.goBack() else browse.loadUrl(Links.HOME) }
-            "gesture" -> if (role == Role.WATCH && landscape() && fullscreen == null && player.mode == PlayerLayer.Mode.FULL) lendTap()
+            "gesture" -> if (role == Role.WATCH && fullscreen == null && player.mode == PlayerLayer.Mode.FULL &&
+                (landscape() || SystemClock.elapsedRealtime() - swipedUpAt < SWIPE_LIMIT_MS)) lendTap()
             "mini" -> if (role == Role.WATCH) { leaveFullscreen(); player.minimize() }
             "settings" -> startInside(Intent(this, SettingsActivity::class.java))
             "more" -> if (role == Role.BROWSE) Menus.more(this, ::go)
@@ -441,6 +445,7 @@ class MainActivity : ComponentActivity() {
 
     private fun onPlayback(state: NowPlaying) {
         if (player.mode == PlayerLayer.Mode.HIDDEN) return
+        if (now?.id != state.id) rememberPlace()
         now = state
         nowAt = SystemClock.elapsedRealtime()
         opening?.let {
@@ -454,6 +459,18 @@ class MainActivity : ComponentActivity() {
         Playback.update(this, state)
         keepScreenOn()
         updatePictureInPicture()
+    }
+
+    /** Where [state], the last report, has got to by now. */
+    private fun position(state: NowPlaying): Long {
+        val since = if (state.playing) ((SystemClock.elapsedRealtime() - nowAt) * state.rate).toLong() else 0
+        return state.positionMs + since
+    }
+
+    /** The video is put away: its card in the browsed page, loaded before, now opens it from here. */
+    private fun rememberPlace() {
+        val state = now?.takeIf { opening == null } ?: return
+        send(Role.BROWSE, JSONObject().put("t", "left").put("id", state.id).put("at", position(state) / 1000.0).put("dur", state.durationMs / 1000.0))
     }
 
     /** The page shows nothing over the video while it is small. */
@@ -485,6 +502,12 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onToggle() = control(if (now?.playing == true) "pause" else "play", 0)
+
+        override fun onSwipeUp() {
+            swipedUpAt = SystemClock.elapsedRealtime()
+            control("fullscreen", 0)
+        }
+
         override fun onClose() = closePlayer()
 
         override fun onAside(aside: Boolean) {
@@ -500,6 +523,7 @@ class MainActivity : ComponentActivity() {
 
     private fun closePlayer() {
         leaveFullscreen()
+        rememberPlace()
         control("pause", 0)
         player.hide()
         now = null
@@ -632,10 +656,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_URL, browse.url?.takeIf { Links.staysInside(Uri.parse(it)) })
-        val video = opening ?: now?.let {
-            val since = if (it.playing) ((SystemClock.elapsedRealtime() - nowAt) * it.rate).toLong() else 0
-            Links.watch(it.id, (it.positionMs + since) / 1000)
-        } ?: return
+        val video = opening ?: now?.let { Links.watch(it.id, position(it) / 1000) } ?: return
         outState.putString(STATE_VIDEO, video)
         outState.putBoolean(STATE_MINI, player.mode == PlayerLayer.Mode.MINI)
     }
@@ -796,6 +817,7 @@ class MainActivity : ComponentActivity() {
         private const val UPDATE_EVERY_MS = 12 * 60 * 60 * 1000L
         private const val COVER_LIMIT_MS = 8000L
         private const val START_LIMIT_MS = 15_000L
+        private const val SWIPE_LIMIT_MS = 6000L
         private val OFFLINE = setOf(WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO, WebViewClient.ERROR_PROXY_AUTHENTICATION)
         private val ORIGINS = setOf("https://m.youtube.com", "https://www.youtube.com")
 

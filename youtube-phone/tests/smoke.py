@@ -226,6 +226,18 @@ def around_the_feed():
     press("^Gaming$")
     state = until("browse", lambda s: s["url"].endswith("/gaming"), 15)
     check("More leads to its places", state["url"].endswith("/gaming"), state["url"])
+    # History is there for the signed in only; here the page is told that it is.
+    open_link("https://m.youtube.com/feed/history")
+    until("browse", lambda s: s["url"].endswith("/feed/history") and s["title"])
+    time.sleep(3)
+    evaluate("browse", "(ytcfg.set('LOGGED_IN', true), 1)")
+    time.sleep(1.5)
+    tabs = evaluate("browse", "[...document.querySelectorAll('.tube-tabs button')].map((b) => b.textContent + (b.getAttribute('aria-selected') === 'true' ? '*' : ''))")
+    check("signed in: History comes right after Home", tabs == ["Home", "History*", "Subs", "Music", "Live", "Podcasts", "More"], tabs)
+    shot("history")
+    tap_in_page("browse", ".tube-tabs [data-name=home]")
+    until("browse", lambda s: s["url"].endswith("m.youtube.com/"), 15)
+    time.sleep(3)
     tap_in_page("browse", ".tube-create")
     check("+ opens its panel", see("Upload a video", 5))
     shot("create")
@@ -524,6 +536,25 @@ def playback():
     tap(right, low)
     until("watch", lambda s: not s["bare"], 5)
 
+    # A swipe up on the upright phone fills the screen: a short one, and one from the video's lower edge, where the hidden seek bar is.
+    for name, start, end in [("short", 130, 80), ("from the lower edge", None, 100)]:
+        hidden()
+        shell("input", "swipe", middle, str(int(top + start * density) if start else y), middle, str(int(top + end * density)), "1200")
+        state = until("watch", lambda s: s["fullscreen"] and s["view"][0] > s["view"][1], 6)
+        check(f"swiped up, {name}: fills the screen, sideways", state["fullscreen"] and state["view"][0] > state["view"][1], (state, evaluate("watch", "window.__touched?.splice(0)")))
+        time.sleep(1.5)
+        shot("swiped-up")
+        if start:
+            shell("input", "swipe", str(size[1] // 2), str(int(size[0] * 0.3)), str(size[1] // 2), str(int(size[0] * 0.8)), "1200")
+            time.sleep(2)
+            print("  swiped down there, still filling the screen:", (evaluate("watch", STATE) or NOTHING)["fullscreen"])
+        if (evaluate("watch", STATE) or NOTHING)["fullscreen"]:
+            shell("input", "keyevent", "BACK")
+        time.sleep(4)
+        state = evaluate("watch", STATE) or NOTHING
+        check("and back upright it stays", not state["fullscreen"] and state["view"][0] < state["view"][1] and not state["bare"], state)
+    advances("after swiping up")
+
     at = evaluate("watch", STATE)["video"]["t"]
     shell("settings", "put", "system", "font_scale", "1.15")
     time.sleep(3)
@@ -605,13 +636,31 @@ def playback():
     time.sleep(4)
     until("watch", playing, 20)
 
+    def put_away():
+        shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "1500")
+        until("watch", lambda s: s["bare"], 5)
+        time.sleep(1)
+        tap(size[0] - gap - 24 * density, bottom - bar - gap - h + 24 * density)
+        time.sleep(3)
+
+    # Put away and opened again from the browsed page (its cards know nothing new): on from the same place.
+    control = "document.querySelector('#movie_player')"
+    evaluate("watch", f"({control}.seekTo(100, true), 1)")
+    state = until("watch", lambda s: playing(s) and s["video"]["t"] > 101, 15)
+    if state["video"] and state["video"]["t"] > 101:
+        put_away()
+        evaluate("browse", "(() => { const a = document.createElement('a'); a.href = '/watch?v=dQw4w9WgXcQ'; document.body.append(a); a.click(); a.remove(); return 1; })()")
+        state = until("watch", playing, 40)
+        if state["player"] and state["player"]["status"] == "OK":
+            check("a video opened again goes on from where it was left", playing(state) and 98 < state["video"]["t"] < 170, state)
+        else:
+            print("UNVERIFIED: YouTube refused the video, opening it again was not checked", state["player"])
+    else:
+        print("UNVERIFIED: the video did not get to its middle, opening it again was not checked", state)
+
     next_video(playing)
     # X puts the player away.
-    shell("input", "swipe", middle, str(size[1] // 6), middle, str(size[1] * 3 // 4), "1500")
-    until("watch", lambda s: s["bare"], 5)
-    time.sleep(1)
-    tap(size[0] - gap - 24 * density, bottom - bar - gap - h + 24 * density)
-    time.sleep(3)
+    put_away()
     left_over = evaluate("watch", "location.href")
     shot("closed")
     check("X closes the player", not left_over and "com.ohav.tube" not in shell("dumpsys", "media_session").split("Audio playback")[0].split("Sessions Stack")[-1], left_over)
