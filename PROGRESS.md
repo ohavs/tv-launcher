@@ -7,7 +7,19 @@
 - L4 confirmed by user (2026-11-07): signed in, no ads in the account.
 - TV is set to: layout **Clock**, font Oswald, **our screensaver after 1 min**, photo every 1 min, cameras primary = channel 2.
 
-## Last session (2026-12-25) — Tube for TV on the Müller: cut picture, black videos
+## Last session (2026-12-28) — Tube on the phone: swipe up, going on, History tab
+- User: hard to swipe a video up into fullscreen, always has to press the button; a video opened from the history starts over although its
+  red line is right; wants History among the tabs, right after Home.
+- Swipe up on the video (a short one is enough, also from its lower edge) → fills the screen, sideways. Swiping down there leaves it.
+- A video already begun goes on from where it was left, from any card, not only in the history. Cause: the place is in the card's data,
+  the app opened only its link. The app also remembers what was put away since the card was loaded.
+- History tab after Home (signed in only); it keeps the site's ⋮ menu.
+- Also fixed: a screen re-created during fullscreen stayed sideways.
+- Released **yt-v1.0.41** (CI #41).
+- User to confirm on the phone (needs the account): the History page itself, and that its videos go on from the red line.
+- Leftover: remote branches `claude/tube-swipe` (merged) and `claude/tube-swipe-probe` (experiment, never merge).
+
+## Session before (2026-12-25) — Tube for TV on the Müller: cut picture, black videos
 - User installed 1.0.20 there; it works, signed in. Two faults:
   1. The page was ~1.2× too big, cut at the top and right (photos). By the user it "sorted itself out" before any update; the cause on that TV
      is not known. The app now measures the page and makes it fit.
