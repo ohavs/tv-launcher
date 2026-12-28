@@ -1016,7 +1016,7 @@
       if (m.t === 'segments' && m.id === videoId) segments = m.s.map(([start, end, category]) => ({ start, end, category }));
       else if (m.t === 'bare') { document.documentElement?.classList.toggle('tube-bare', m.on); report(); }
       else if (m.t === 'dislikes') { if (m.id === currentId()) { disliked = m; dress(); } }
-      else if (m.t === 'left') left.set(m.id, m.at < m.dur * FINISHED ? Math.floor(m.at) : 0);
+      else if (m.t === 'left') (window.__left = window.__left || []).push(m), left.set(m.id, m.at < m.dur * FINISHED ? Math.floor(m.at) : 0);
       else if (m.t === 'away') commands.away?.(m.on);
       else if (m.t === 'settings') follow(m.values);
       else if (m.t === 'do' && Object.hasOwn(commands, m.c)) commands[m.c](m);

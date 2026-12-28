@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [pages, playback, app]
+        part: [probe]
     steps:
       - uses: actions/checkout@v4
 
@@ -89,7 +89,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           pip install -q websocket-client pillow
-          mkdir -p smoke && python -u tests/smoke.py ${{ matrix.part }} ${{ matrix.part == 'app' && 'first.apk' || 'tube.apk' }} smoke
+          mkdir -p smoke && python -u tests/probe.py ${{ matrix.part }} ${{ matrix.part == 'app' && 'first.apk' || 'tube.apk' }} smoke
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -98,26 +98,3 @@ jobs:
           path: youtube-phone/smoke
           if-no-files-found: ignore
 
-  publish:
-    if: github.ref == 'refs/heads/main'
-    needs: emulator
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: apk
-          path: youtube-phone
-
-      # --latest=false: TV Home's updater reads releases/latest, which must stay a TV release.
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "yt-v1.0.${{ github.run_number }}" tube.apk \
-            --title "Tube (phone) 1.0.${{ github.run_number }}" \
-            --notes "$(git log -1 --pretty=%s)" \
-            --latest=false

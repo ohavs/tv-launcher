@@ -343,6 +343,7 @@ class MainActivity : ComponentActivity() {
             }
             // A video link in the browsed page, or a channel/search link in the watch page.
             "open" -> {
+                Log.i(TAG, "PROBE open $data mode=${player.mode}")
                 val url = Links.internal(m.optString("url")) ?: return
                 commentsFor = Uri.parse(url).getQueryParameter("v")?.takeIf { m.optBoolean("comments") }
                 if (Links.isWatch(url)) openVideo(url) else { leaveFullscreen(); player.minimize(); browse.loadUrl(url) }
@@ -450,6 +451,7 @@ class MainActivity : ComponentActivity() {
         if (now?.id != state.id) rememberPlace()
         now = state
         nowAt = SystemClock.elapsedRealtime()
+        Log.i(TAG, "PROBE state pos=${state.positionMs} on=${state.playing} opening=$opening")
         opening?.let {
             val asked = Uri.parse(it)
             val start = asked.getQueryParameter("t")?.removeSuffix("s")?.toLongOrNull() ?: 0
@@ -471,6 +473,7 @@ class MainActivity : ComponentActivity() {
 
     /** The video is put away: its card in the browsed page, loaded before, now opens it from here. */
     private fun rememberPlace() {
+        Log.i(TAG, "PROBE remember now=${now?.id} pos=${now?.positionMs} dur=${now?.durationMs} opening=$opening since=${SystemClock.elapsedRealtime() - openedAt} page=${pages[Role.BROWSE]}")
         val state = now?.takeIf { opening == null } ?: return
         send(Role.BROWSE, JSONObject().put("t", "left").put("id", state.id).put("at", position(state) / 1000.0).put("dur", state.durationMs / 1000.0))
     }
