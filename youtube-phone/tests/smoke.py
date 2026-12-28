@@ -643,20 +643,22 @@ def playback():
         tap(size[0] - gap - 24 * density, bottom - bar - gap - h + 24 * density)
         time.sleep(3)
 
-    # Put away and opened again from the browsed page (its cards know nothing new): on from the same place.
-    control = "document.querySelector('#movie_player')"
-    evaluate("watch", f"({control}.seekTo(100, true), 1)")
+    # Put away and opened again from the browsed page: from where it was left here, unless a card that came later knows better.
+    card = {"responseContext": {}, "contents": [{"videoWithContextRenderer": {"videoId": "dQw4w9WgXcQ", "lengthText": {"simpleText": "3:33"},
+            "thumbnailOverlays": [{"thumbnailOverlayResumePlaybackRenderer": {"percentDurationWatched": 23}}],
+            "navigationEndpoint": {"watchEndpoint": {"videoId": "dQw4w9WgXcQ", "startTimeSeconds": 50}}}}]}
+    evaluate("watch", "(document.querySelector('#movie_player').seekTo(100, true), 1)")
     state = until("watch", lambda s: playing(s) and s["video"]["t"] > 101, 15)
-    if state["video"] and state["video"]["t"] > 101:
+    for name, told, start in [("goes on from where it was left", "1", 100), ("goes on from the place on its card in the history", f"JSON.parse({json.dumps(json.dumps(card))})", 50)]:
         put_away()
-        evaluate("browse", "(() => { const a = document.createElement('a'); a.href = '/watch?v=dQw4w9WgXcQ'; document.body.append(a); a.click(); a.remove(); return 1; })()")
+        gone = evaluate("watch", "location.href")
+        check("the player is closed", not gone, gone)
+        evaluate("browse", f"(() => {{ {told}; const a = document.createElement('a'); a.href = '/watch?v=dQw4w9WgXcQ'; document.body.append(a); a.click(); a.remove(); return 1; }})()")
         state = until("watch", playing, 40)
-        if state["player"] and state["player"]["status"] == "OK":
-            check("a video opened again goes on from where it was left", playing(state) and 98 < state["video"]["t"] < 170, state)
-        else:
-            print("UNVERIFIED: YouTube refused the video, opening it again was not checked", state["player"])
-    else:
-        print("UNVERIFIED: the video did not get to its middle, opening it again was not checked", state)
+        if not state["player"] or state["player"]["status"] != "OK":
+            print("UNVERIFIED: YouTube refused the video, opening it again was not checked:", name, state["player"])
+            break
+        check(f"opened again it {name}", playing(state) and start - 2 < state["video"]["t"] < start + 40, state)
 
     next_video(playing)
     # X puts the player away.

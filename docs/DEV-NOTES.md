@@ -63,8 +63,9 @@
   dispatches a real tap on it (`lendTap`) and that tap allows it. Swiping up on the video goes the same way (`onSwipeUp` → `do fullscreen`);
   a touch on the seek bar belongs to the page only while the controls are up, so a swipe may start at the video's lower edge.
 - **Going on from where a video was left:** the place is in the card's data (`startTimeSeconds`, or the red line's `percentDurationWatched` /
-  `startPercent` × length), not in the link, and the player layer opens links → `learnPlaces` / `resumed` in `tube.js` add `&t=`. The app
-  sends `left{id,at,dur}` when a video is put away (the card was loaded before it); the latest word wins, from 98% on it starts over.
+  `startPercent` × length), not in the link, and the player layer opens links. `learnPlaces` reads it, `open` sends it along (`at`, and `told` =
+  when the card came); the app keeps its own `places` of videos put away here, the later of the two wins (`fromWhereLeft` adds `&t=`).
+  From 98% on it starts over. The real history can't be seen from the cloud: the shape of its cards is from the site's code.
 - The page reports playback only when something changes, and 0 just before jumping to `&t=` → `opening` / `nowAt` in `MainActivity`.
 - Android re-creates the screen on font/wallpaper changes → video + position are in the saved state (same process only).
 - WebView also lacks `navigator.share` and voice search → bridged to Android's share sheet / speech dialog.
@@ -76,8 +77,8 @@
   a mouse, so tapping the bar is ours (`seekTo`); dragging it is the site's. Scroll start = `pointercancel` → `tube-scrolling`.
 - `load` of `<link>/<style>` is seen by capture listeners on `document`, never on `window`.
 - Site controls are on screen exactly while `#player-control-overlay` has `fadein` (~3 s).
-- App messages (page → app): `ready, video, skipped{from,category}, state, open{url,comments}, route{bar,pull}, back, mini, settings, share,
-  voice, touch, more, create, inbox{items}, notice{what,id}`; app → page: `segments, dislikes, settings, bare, away, left{id,at,dur}, do{c}`.
+- App messages (page → app): `ready, video, skipped{from,category}, state, open{url,comments,at,told}, route{bar,pull}, back, mini, settings, share,
+  voice, touch, more, create, inbox{items}, notice{what,id}`; app → page: `segments, dislikes, settings, bare, away, do{c}`.
 - **New look (Nov 2026 app design)**, all in `tube.js`: `tube-tabbed` = pages with the tabs row (History and Subs only when signed in; `tube-past` =
   History, which keeps the site's ⋮ menu), `tube-home` = card layout, `tube-topic` =
   Music/Live/Podcasts (the site's channel header hidden), `tube-up` = header and tabs scrolled away. Cards are the site's own

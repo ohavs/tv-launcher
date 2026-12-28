@@ -87,7 +87,7 @@
     return found;
   };
   const words = (t) => t?.simpleText || t?.content || (t?.runs || []).map((run) => run.text).join('');
-  const left = new Map(); // video → seconds; the latest word wins, the page's or the app's
+  const left = new Map(); // video → where its card says it was left, in seconds, and when the card came
   const FINISHED = 0.98; // from here on it starts over
   const clock = (text) => (/^\s*\d+(:\d\d)+\s*$/.test(text) ? text.split(':').reduce((sum, n) => sum * 60 + Number(n), 0) : 0);
   const learnPlaces = (node) => {
@@ -99,14 +99,12 @@
     const length = Number(node.lengthSeconds) || clock(words(node.lengthText))
       || [...each(node.thumbnailOverlays, 'thumbnailOverlayTimeStatusRenderer').map((b) => words(b.text)), ...each(node, 'thumbnailBadgeViewModel').map((b) => b.text)].map(clock).find(Boolean) || 0;
     const at = Number(each(node.navigationEndpoint || node.rendererContext, 'startTimeSeconds')[0]) || part * length;
-    if (at) left.set(id, part >= FINISHED ? 0 : Math.floor(at));
+    if (at) left.set(id, { at: part >= FINISHED ? 0 : Math.floor(at), told: Date.now() });
   };
-  /** The address of a video, from where it was left unless it names a place itself. */
-  const resumed = (href) => {
+  /** Hands a link to the other layer. The app may know a later place for a video: it was watched here after the card came. */
+  const open = (href, more) => {
     const url = new URL(href, location.href);
-    const at = isWatch(url) && !url.searchParams.has('t') && left.get(url.searchParams.get('v'));
-    if (at > 4) url.search += `&t=${at}s`;
-    return url.href;
+    post({ t: 'open', url: url.href, ...(isWatch(url) && left.get(url.searchParams.get('v'))), ...more });
   };
 
   // ---- places and actions: carried out by the site's own code -------------------------------------
@@ -417,7 +415,7 @@
     if (url.pathname === location.pathname && url.hash) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    post({ t: 'open', url: resumed(url) });
+    open(url);
   }, true);
 
   if (!watching) window.addEventListener('click', (e) => {
@@ -667,7 +665,7 @@
     if (document.documentElement) { follow(); routed(); }
     if (location.host === 'm.youtube.com' && !belongsHere(location) && history.length > 1) {
       // The site moved by itself to a page of the other layer.
-      post({ t: 'open', url: resumed(location) });
+      open(location);
       setTimeout(() => history.back(), 0);
       return;
     }
@@ -889,7 +887,7 @@
         const { id } = row.dataset;
         if (!button || !id) return;
         const { kind } = button.dataset;
-        if (kind === 'comments') post({ t: 'open', url: resumed('/watch?v=' + id), comments: true });
+        if (kind === 'comments') open('/watch?v=' + id, { comments: true });
         else if (!signedIn()) notice('signin');
         else change(kind, id, !marked[kind].has(id));
       });
@@ -1016,7 +1014,6 @@
       if (m.t === 'segments' && m.id === videoId) segments = m.s.map(([start, end, category]) => ({ start, end, category }));
       else if (m.t === 'bare') { document.documentElement?.classList.toggle('tube-bare', m.on); report(); }
       else if (m.t === 'dislikes') { if (m.id === currentId()) { disliked = m; dress(); } }
-      else if (m.t === 'left') left.set(m.id, m.at < m.dur * FINISHED ? Math.floor(m.at) : 0);
       else if (m.t === 'away') commands.away?.(m.on);
       else if (m.t === 'settings') follow(m.values);
       else if (m.t === 'do' && Object.hasOwn(commands, m.c)) commands[m.c](m);

@@ -310,22 +310,20 @@ const html = `<!doctype html><head><style>.card:hover .in { color: red } @media 
   await feedPage.waitForFunction(() => location.pathname === '/feed/history' && document.querySelector('.tube-tabs [data-name=history]').getAttribute('aria-selected') === 'true');
   assert.deepEqual(await feedPage.evaluate(() => ['tube-sub', 'tube-topic', 'tube-past'].map((c) => document.documentElement.classList.contains(c))), [false, false, true]);
 
-  // A video already begun opens from where it was left; the app's word, coming later, counts more than the card's.
+  // With a video already begun goes the place its card tells, and when the card came: the app may know a later one.
   const opened = async (address) => {
     await feedPage.evaluate((a) => { const link = document.createElement('a'); link.href = a; link.id = 'begun'; link.textContent = 'begun'; link.style.cssText = 'position:fixed;top:300px;left:0;z-index:99'; document.body.append(link); }, address);
     await feedPage.tap('#begun');
     await feedPage.evaluate(() => document.querySelector('#begun').remove());
-    return (await sent(feedPage)).filter((m) => m.t === 'open').pop().url.split('.com')[1];
+    const { url, at, told } = (await sent(feedPage)).filter((m) => m.t === 'open').pop();
+    assert.equal(url, 'https://m.youtube.com' + address);
+    assert(at === undefined ? told === undefined : Math.abs(Date.now() - told) < 60000);
+    return at;
   };
   await feedPage.evaluate((data) => JSON.parse(data), JSON.stringify(begun));
-  assert.equal(await opened('/watch?v=exact123456&pp=a%3D%3D'), '/watch?v=exact123456&pp=a%3D%3D&t=303s');
-  assert.equal(await opened('/watch?v=percent1234'), '/watch?v=percent1234&t=900s');
-  assert.equal(await opened('/watch?v=lockup12345'), '/watch?v=lockup12345&t=120s');
-  for (const url of ['/watch?v=finished123', '/watch?v=chapter1234', '/watch?v=never123456', '/watch?v=exact123456&t=5s']) assert.equal(await opened(url), url);
-  await tell(feedPage, { t: 'left', id: 'exact123456', at: 480.7, dur: 600 });
-  assert.equal(await opened('/watch?v=exact123456'), '/watch?v=exact123456&t=480s');
-  await tell(feedPage, { t: 'left', id: 'exact123456', at: 599, dur: 600 });
-  assert.equal(await opened('/watch?v=exact123456'), '/watch?v=exact123456');
+  const starts = {};
+  for (const id of ['exact123456', 'percent1234', 'lockup12345', 'finished123', 'chapter1234', 'never123456']) starts[id] = await opened('/watch?v=' + id + '&pp=a%3D%3D');
+  assert.deepEqual(starts, { exact123456: 303, percent1234: 900, lockup12345: 120, finished123: 0, chapter1234: undefined, never123456: undefined });
   await feedPage.evaluate(() => { window.sent = window.sent.filter((m) => !m.includes('"open"')); });
 
   await feedPage.tap('.tube-tabs [data-name=home]');

@@ -345,7 +345,7 @@ class MainActivity : ComponentActivity() {
             "open" -> {
                 val url = Links.internal(m.optString("url")) ?: return
                 commentsFor = Uri.parse(url).getQueryParameter("v")?.takeIf { m.optBoolean("comments") }
-                if (Links.isWatch(url)) openVideo(url) else { leaveFullscreen(); player.minimize(); browse.loadUrl(url) }
+                if (Links.isWatch(url)) openVideo(fromWhereLeft(url, m)) else { leaveFullscreen(); player.minimize(); browse.loadUrl(url) }
             }
             "route" -> if (role == Role.BROWSE) {
                 player.barHeight = (m.optInt("bar") * resources.displayMetrics.density).toInt()
@@ -453,7 +453,9 @@ class MainActivity : ComponentActivity() {
         opening?.let {
             val asked = Uri.parse(it)
             val start = asked.getQueryParameter("t")?.removeSuffix("s")?.toLongOrNull() ?: 0
-            if (state.id != asked.getQueryParameter("v") || state.positionMs >= (start - 2) * 1000 || nowAt - openedAt > START_LIMIT_MS) opening = null
+            // Past the first second it plays for real, even if short of the asked place: someone went back at once.
+            val begun = state.positionMs >= minOf(start - 2, 1) * 1000
+            if (state.id != asked.getQueryParameter("v") || begun || nowAt - openedAt > START_LIMIT_MS) opening = null
         }
         if (state.playing && (coveredId == null || state.id == coveredId)) uncover()
         player.show(state)
@@ -469,10 +471,20 @@ class MainActivity : ComponentActivity() {
         return state.positionMs + since
     }
 
-    /** The video is put away: its card in the browsed page, loaded before, now opens it from here. */
+    /** The video is put away. One closed before it got to the asked place, or without a length (live), changes nothing. */
     private fun rememberPlace() {
-        val state = now?.takeIf { opening == null } ?: return
-        send(Role.BROWSE, JSONObject().put("t", "left").put("id", state.id).put("at", position(state) / 1000.0).put("dur", state.durationMs / 1000.0))
+        val state = now?.takeIf { opening == null && it.durationMs > 0 } ?: return
+        val at = position(state)
+        places[state.id] = Place(if (at < state.durationMs * FINISHED) at / 1000 else 0, System.currentTimeMillis())
+    }
+
+    /** Whoever spoke last knows where the video was left: the tapped card (`at`, `told`) or this app. A link that names a place keeps it. */
+    private fun fromWhereLeft(url: String, card: JSONObject): String {
+        val asked = Uri.parse(url)
+        if (asked.getQueryParameter("t") != null) return url
+        val mine = places[asked.getQueryParameter("v")]?.takeIf { it.time > card.optLong("told") }
+        val seconds = mine?.seconds ?: card.optLong("at")
+        return if (seconds > 4) asked.buildUpon().appendQueryParameter("t", "${seconds}s").build().toString() else url
     }
 
     /** The page shows nothing over the video while it is small. */
@@ -813,6 +825,11 @@ class MainActivity : ComponentActivity() {
         private const val STATE_VIDEO = "video"
         private const val STATE_MINI = "mini"
         private var sameProcess = false
+        private class Place(val seconds: Long, val time: Long)
+        /** Where videos were left, as long as the app runs; after that the cards come anew and know it. */
+        private val places = HashMap<String, Place>()
+        /** Watched this far, a video starts over. */
+        private const val FINISHED = 0.98
         private const val YOUTUBE_APP = "com.google.android.youtube"
         private const val STUDIO_PAGE = "https://studio.youtube.com/"
         private const val UPLOAD_PAGE = "https://studio.youtube.com/channel/UC/videos/upload?d=ud"
